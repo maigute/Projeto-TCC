@@ -1,0 +1,175 @@
+package com.example.provabaiocomomatheus
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.provabaiocomomatheus.ui.theme.AppTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            AppTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    val navController = rememberNavController()
+                    val budgetViewModel: BudgetViewModel = viewModel()
+
+                    NavHost(
+                        navController = navController,
+                        startDestination = Screen.Splash.route
+                    ) {
+                        composable(Screen.Splash.route) {
+                            SplashScreen(onAnimationFinished = {
+                                navController.navigate(Screen.Login.route) {
+                                    popUpTo(Screen.Splash.route) { inclusive = true }
+                                }
+                            })
+                        }
+
+                        composable(Screen.Login.route) {
+                            LoginScreen(
+                                viewModel = budgetViewModel,
+                                onLoginSuccess = {
+                                    navController.navigate(Screen.Dashboard.route) {
+                                        popUpTo(Screen.Login.route) { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
+
+                        composable(Screen.EmployeeManagement.route) {
+                            EmployeeManagementScreen(
+                                viewModel = budgetViewModel,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Screen.Dashboard.route) {
+                            DashboardScreen(
+                                viewModel = budgetViewModel,
+                                onNavigateToNewBudget = { 
+                                    budgetViewModel.startNewBudget()
+                                    navController.navigate(Screen.ClientSelection.route) 
+                                },
+                                onNavigateToList = { navController.navigate(Screen.BudgetList.route) },
+                                onNavigateToApproved = { navController.navigate(Screen.ApprovedBudgets.route) },
+                                onNavigateToCashFlow = { navController.navigate(Screen.CashFlow.route) },
+                                onNavigateToEmployees = { navController.navigate(Screen.EmployeeManagement.route) },
+                                onLogout = {
+                                    budgetViewModel.logout()
+                                    navController.navigate(Screen.Login.route) {
+                                        popUpTo(Screen.Dashboard.route) { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
+
+                        composable(Screen.BudgetList.route) {
+                            BudgetListScreen(
+                                viewModel = budgetViewModel,
+                                onBack = { navController.popBackStack() },
+                                onSelectBudget = { id -> 
+                                    navController.navigate(Screen.FinalResult.createRoute(id))
+                                },
+                                onEditBudget = {
+                                    navController.navigate(Screen.ClientSelection.route)
+                                }
+                            )
+                        }
+
+                        composable(Screen.ApprovedBudgets.route) {
+                            ApprovedBudgetsScreen(
+                                viewModel = budgetViewModel,
+                                onBack = { navController.popBackStack() },
+                                onSelectBudget = { id -> 
+                                    navController.navigate(Screen.FinalResult.createRoute(id))
+                                },
+                                onEditBudget = {
+                                    navController.navigate(Screen.ClientSelection.route)
+                                }
+                            )
+                        }
+
+                        composable(Screen.CashFlow.route) {
+                            CashFlowScreen(
+                                viewModel = budgetViewModel,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(Screen.ClientSelection.route) {
+                            ClientSelectionScreen(
+                                viewModel = budgetViewModel,
+                                onBack = { navController.popBackStack() },
+                                onNext = { navController.navigate(Screen.BudgetCreation.route) }
+                            )
+                        }
+
+                        composable(Screen.BudgetCreation.route) {
+                            BudgetCreationScreen(
+                                viewModel = budgetViewModel,
+                                onBack = { navController.popBackStack() },
+                                onNext = { navController.navigate(Screen.ItemSelection.route) }
+                            )
+                        }
+
+                        composable(Screen.ItemSelection.route) {
+                            ItemSelectionScreen(
+                                viewModel = budgetViewModel,
+                                onBack = { navController.popBackStack() },
+                                onNext = { navController.navigate(Screen.Review.route) }
+                            )
+                        }
+
+                        composable(Screen.Review.route) {
+                            ReviewScreen(
+                                viewModel = budgetViewModel,
+                                onBack = { navController.popBackStack() },
+                                onConfirm = {
+                                    val budgetId = budgetViewModel.currentBudget.value.id
+                                    budgetViewModel.finalizeBudget()
+                                    navController.navigate(Screen.FinalResult.createRoute(budgetId)) {
+                                        popUpTo(Screen.Dashboard.route) { inclusive = false }
+                                    }
+                                }
+                            )
+                        }
+
+                        composable(
+                            route = Screen.FinalResult.route,
+                            arguments = listOf(
+                                navArgument("budgetId") { type = NavType.StringType }
+                            )
+                        ) { backStackEntry ->
+                            val budgetId = backStackEntry.arguments?.getString("budgetId") ?: ""
+                            FinalResultScreen(
+                                budgetId = budgetId,
+                                viewModel = budgetViewModel,
+                                onBackToDashboard = {
+                                    navController.navigate(Screen.Dashboard.route) {
+                                        popUpTo(Screen.Dashboard.route) { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

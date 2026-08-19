@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "505284953143",
+    "project_id": "projeto-baiao-361b9",
+    "storage_bucket": "projeto-baiao-361b9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:505284953143:android:7b6342db0becf803912bb2",
+        "android_client_info": {
+          "package_name": "com.example.provabaiaocomomatheus"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJgUvX86MXQ1ho3CcGGVduU80pp-G18sk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
