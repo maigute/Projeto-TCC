@@ -2,5 +2,6 @@
 <project version="4">
   <component name="VcsDirectoryMappings">
     <mapping directory="$PROJECT_DIR$" vcs="Git" />
+    <mapping directory="/mnt/hd500/AndroidDev/Projetos/Projeto-TCC" vcs="Git" />
   </component>
 </project>

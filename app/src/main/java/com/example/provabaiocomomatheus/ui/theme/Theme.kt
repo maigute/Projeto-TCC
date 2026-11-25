@@ -1,49 +1,43 @@
 package com.example.provabaiocomomatheus.ui.theme
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import com.example.provabaiocomomatheus.ProCarColors
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Blue80,
-    secondary = Orange80,
-    tertiary = BlueGrey80,
-    background = Color(0xFF121212),
-    surface = Color(0xFF1E1E1E)
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = Blue40,
-    secondary = Orange40,
-    tertiary = BlueGrey40,
-    background = BackgroundGray,
-    surface = Color.White
+/**
+ * Tema único e escuro. O app tem identidade própria (fundo escuro e vermelho), então não segue o
+ * modo claro/escuro do sistema: antes isso deixava botões desabilitados e diálogos ilegíveis.
+ */
+private val ProCarColorScheme = darkColorScheme(
+    primary = ProCarColors.Brand,
+    onPrimary = Color.White,
+    secondary = ProCarColors.Warning,
+    onSecondary = Color.Black,
+    tertiary = ProCarColors.Info,
+    onTertiary = Color.Black,
+    background = ProCarColors.Background,
+    onBackground = ProCarColors.TextPrimary,
+    surface = ProCarColors.Surface,
+    onSurface = ProCarColors.TextPrimary,
+    surfaceVariant = ProCarColors.SurfaceHigh,
+    onSurfaceVariant = ProCarColors.TextSecondary,
+    surfaceContainerLowest = ProCarColors.Background,
+    surfaceContainerLow = ProCarColors.Surface,
+    surfaceContainer = ProCarColors.Surface,
+    surfaceContainerHigh = ProCarColors.Surface,
+    surfaceContainerHighest = ProCarColors.SurfaceHigh,
+    outline = ProCarColors.Outline,
+    outlineVariant = ProCarColors.OutlineSoft,
+    error = ProCarColors.Danger,
+    onError = Color.Black
 )
 
 @Composable
-fun AppTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
+fun AppTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = ProCarColorScheme,
         typography = Typography,
         content = content
     )

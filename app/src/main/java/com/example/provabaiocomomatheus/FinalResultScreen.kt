@@ -1,16 +1,13 @@
 package com.example.provabaiocomomatheus
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Typeface
-import android.graphics.pdf.PdfDocument
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.*
@@ -24,8 +21,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
+
+enum class SendChannel { WHATSAPP, EMAIL }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,6 +39,27 @@ fun FinalResultScreen(
     val budgets by viewModel.budgets.collectAsState()
     val budget = remember(budgets) { budgets.find { it.id == budgetId } }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+
+    /** UC04: gera o PDF, abre o compartilhamento e marca o orçamento como Enviado. */
+    fun send(channel: SendChannel) {
+        val b = budget ?: return
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                // O PDF é gerado fora da thread principal para a tela não travar
+                val file = withContext(Dispatchers.IO) { generateBudgetPdf(context, b) }
+                shareBudgetPdf(context, b, file, channel)
+                viewModel.markAsSent(b.id)
+            } catch (e: Exception) {
+                Toast.makeText(context, "Não foi possível gerar o PDF: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     OfficeBackground {
         Scaffold(
@@ -53,225 +75,197 @@ fun FinalResultScreen(
                 modifier = Modifier
                     .padding(padding)
                     .fillMaxSize()
-                    .padding(24.dp),
+                    .padding(24.dp)
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
                     contentDescription = null,
-                    modifier = Modifier.size(100.dp),
-                    tint = Color(0xFF43A047)
+                    modifier = Modifier.size(88.dp),
+                    tint = ProCarColors.Success
                 )
-                
-                Spacer(modifier = Modifier.height(24.dp))
-                
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 Text(
                     text = "Tudo Pronto!",
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
-                
+
                 Text(
                     text = "O orçamento para ${budget?.client?.name ?: "o cliente"} foi gerado com sucesso.",
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 8.dp),
-                    color = Color.LightGray
+                    color = Color.LightGray,
+                    fontSize = 14.sp
                 )
-                
-                Spacer(modifier = Modifier.height(32.dp))
-                
+
+                Spacer(modifier = Modifier.height(24.dp))
+
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.9f))
+                    colors = appCardColors()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Status:", color = Color.Gray)
+                            Text("Status:", color = ProCarColors.TextSecondary, fontSize = 14.sp)
                             Text(
                                 text = budget?.status?.name ?: "PENDENTE",
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFFB300)
+                                color = ProCarColors.Warning
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Valor Total:", color = Color.Gray)
+                            Text("Valor Total:", color = ProCarColors.TextSecondary, fontSize = 14.sp)
                             Text(
                                 text = budget?.totalValue?.toCurrency() ?: "R$ 0,00",
                                 fontWeight = FontWeight.Bold,
-                                color = Color.Black
+                                color = ProCarColors.TextPrimary
                             )
+                        }
+                        budget?.let {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Válido até:", color = ProCarColors.TextSecondary, fontSize = 14.sp)
+                                Text(budgetValidUntil(it.date), color = ProCarColors.TextPrimary)
+                            }
                         }
                     }
                 }
-                
-                Spacer(modifier = Modifier.height(32.dp))
-                
+
+                Spacer(modifier = Modifier.height(24.dp))
+
                 Button(
-                    onClick = { budget?.let { shareBudget(context, it) } },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
-                    enabled = budget != null
+                    onClick = { send(SendChannel.WHATSAPP) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ProCarColors.WhatsApp),
+                    enabled = budget != null && !busy
                 ) {
-                    Text("Compartilhar (WhatsApp)", fontWeight = FontWeight.Bold)
+                    if (busy) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                    } else {
+                        Text("Enviar PDF pelo WhatsApp", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
                 }
-                
+
                 Spacer(modifier = Modifier.height(12.dp))
-                
+
                 OutlinedButton(
-                    onClick = { budget?.let { generateBudgetPdf(context, it) } },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    onClick = { send(SendChannel.EMAIL) },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    enabled = budget != null
+                    enabled = budget != null && !busy
                 ) {
-                    Text("Gerar PDF Profissional")
+                    Text("Enviar por e-mail", fontSize = 15.sp)
                 }
-                
-                Spacer(modifier = Modifier.height(16.dp))
-                
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                TextButton(
+                    onClick = {
+                        budget?.let { b ->
+                            scope.launch {
+                                try {
+                                    val file = withContext(Dispatchers.IO) { generateBudgetPdf(context, b) }
+                                    openBudgetPdf(context, file)
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Não foi possível abrir o PDF: ${e.message}", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    },
+                    enabled = budget != null && !busy
+                ) {
+                    Text("Ver PDF", color = Color.White, fontSize = 15.sp)
+                }
+
+                budget?.takeIf { it.statusHistory.isNotEmpty() }?.let { StatusHistoryCard(it) }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 TextButton(onClick = onBackToDashboard) {
-                    Text("Voltar ao Início", color = Color.White.copy(alpha = 0.7f))
+                    Text("Voltar ao Início", color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
                 }
             }
         }
     }
 }
 
-fun shareBudget(context: Context, budget: Budget) {
-    val text = """
-        *Orçamento Oficina Auto Center ProCar*
-        Cliente: ${budget.client?.name}
-        Veículo: ${budget.client?.vehicle} (${budget.client?.plate})
-        Serviço: ${budget.serviceName}
-        --------------------------
-        Total: ${budget.totalValue.toCurrency()}
-        Status: ${budget.status}
-    """.trimIndent()
-
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, text)
+/** RF-008: quem mudou o status do orçamento e quando. */
+@Composable
+private fun StatusHistoryCard(budget: Budget) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+        colors = appCardColors()
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Histórico", fontWeight = FontWeight.Bold, color = ProCarColors.TextPrimary)
+            budget.statusHistory.forEach { change ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(change.status.label, fontWeight = FontWeight.Medium, color = ProCarColors.TextPrimary, fontSize = 14.sp)
+                    Text(
+                        listOf(change.date, change.userName).filter { it.isNotBlank() }.joinToString(" · "),
+                        color = ProCarColors.TextSecondary,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+        }
     }
-    context.startActivity(Intent.createChooser(intent, "Compartilhar via"))
 }
 
-fun generateBudgetPdf(context: Context, budget: Budget) {
-    val pdfDocument = PdfDocument()
-    val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-    val page = pdfDocument.startPage(pageInfo)
-    val canvas: Canvas = page.canvas
-    
-    val paint = Paint()
-    val titlePaint = Paint().apply {
-        textSize = 24f
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-    val headerPaint = Paint().apply {
-        textSize = 12f
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-    val bodyPaint = Paint().apply {
-        textSize = 10f
-    }
-    val tableHeaderPaint = Paint().apply {
-        textSize = 10f
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        color = android.graphics.Color.WHITE
+private fun pdfUri(context: Context, file: File) =
+    FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+
+/**
+ * RF-010: envia o PDF pelo compartilhamento nativo do Android.
+ * No WhatsApp o app abre direto nele (o usuário só escolhe o contato); se não estiver instalado,
+ * cai no seletor padrão para o usuário escolher outro aplicativo.
+ */
+fun shareBudgetPdf(context: Context, budget: Budget, file: File, channel: SendChannel) {
+    val uri = pdfUri(context, file)
+    val client = budget.client
+    val message = buildString {
+        append("Olá, ${client?.name ?: "tudo bem"}! ")
+        append("Segue o orçamento do seu ${client?.vehicle.orEmpty()} (${client?.plate.orEmpty()}) ")
+        append("no valor de ${budget.totalValue.toCurrency()}. ")
+        append("Válido até ${budgetValidUntil(budget.date)}.")
     }
 
-    // --- Header / Logo ---
-    // Corrigido: usando "procar" conforme o arquivo na pasta drawable
-    val logoResId = context.resources.getIdentifier("procar", "drawable", context.packageName)
-    if (logoResId != 0) {
-        val bitmap = BitmapFactory.decodeResource(context.resources, logoResId)
-        val scaledBitmap = Bitmap.createScaledBitmap(bitmap, 120, 120, true)
-        canvas.drawBitmap(scaledBitmap, 40f, 40f, paint)
-    } else {
-        paint.color = android.graphics.Color.parseColor("#E53935")
-        canvas.drawRect(40f, 40f, 60f, 90f, paint)
-        paint.color = android.graphics.Color.BLACK
-        titlePaint.textSize = 20f
-        canvas.drawText("Auto Center", 70f, 65f, titlePaint)
-        canvas.drawText("ProCar", 70f, 85f, titlePaint)
-    }
-
-    titlePaint.textSize = 24f
-    canvas.drawText("Orçamento", 400f, 70f, titlePaint)
-    
-    var y = 140f
-    canvas.drawText("Empresa", 40f, y, headerPaint)
-    canvas.drawText("Cliente", 300f, y, headerPaint)
-    
-    y += 20f
-    canvas.drawText("Auto Center ProCar", 40f, y, bodyPaint)
-    canvas.drawText(budget.client?.name ?: "N/A", 300f, y, bodyPaint)
-    
-    y += 15f
-    canvas.drawText("Serviço Automotivo Profissional", 40f, y, bodyPaint)
-    canvas.drawText("Veículo: ${budget.client?.vehicle ?: ""}", 300f, y, bodyPaint)
-    
-    y += 15f
-    canvas.drawText("Fone: (XX) XXXX-XXXX", 40f, y, bodyPaint)
-    canvas.drawText("Placa: ${budget.client?.plate ?: ""}", 300f, y, bodyPaint)
-
-    // --- Table Header ---
-    y += 40f
-    paint.color = android.graphics.Color.parseColor("#212121")
-    canvas.drawRect(40f, y - 15f, 555f, y + 10f, paint)
-    canvas.drawText("Produto/Serviço", 50f, y, tableHeaderPaint)
-    canvas.drawText("Qtd.", 350f, y, tableHeaderPaint)
-    canvas.drawText("Val. Unit.", 420f, y, tableHeaderPaint)
-    canvas.drawText("Total", 500f, y, tableHeaderPaint)
-
-    // --- Items ---
-    y += 30f
-    paint.color = android.graphics.Color.BLACK
-    budget.items.forEach { item ->
-        canvas.drawText(item.name, 50f, y, bodyPaint)
-        canvas.drawText(item.quantity.toString(), 350f, y, bodyPaint)
-        canvas.drawText(item.value.toCurrency(), 420f, y, bodyPaint)
-        canvas.drawText(item.totalValue.toCurrency(), 500f, y, bodyPaint)
-        y += 20f
-        paint.color = android.graphics.Color.LTGRAY
-        canvas.drawLine(40f, y - 10f, 555f, y - 10f, paint)
-        paint.color = android.graphics.Color.BLACK
-        y += 10f
-    }
-
-    // --- Footer Totals ---
-    y += 20f
-    val footerX = 400f
-    canvas.drawText("Sub-total:", footerX, y, bodyPaint)
-    canvas.drawText(budget.subTotal.toCurrency(), 500f, y, bodyPaint)
-    
-    y += 20f
-    canvas.drawText("Desconto:", footerX, y, bodyPaint)
-    canvas.drawText(budget.discount.toCurrency(), 500f, y, bodyPaint)
-    
-    y += 35f
-    paint.color = android.graphics.Color.parseColor("#EEEEEE")
-    canvas.drawRect(footerX - 10f, y - 25f, 555f, y + 10f, paint)
-    paint.color = android.graphics.Color.BLACK
-    headerPaint.textSize = 14f
-    canvas.drawText("TOTAL GERAL:", footerX, y, headerPaint)
-    canvas.drawText(budget.totalValue.toCurrency(), 500f, y, headerPaint)
-
-    pdfDocument.finishPage(page)
-
-    val file = File(context.getExternalFilesDir(null), "orcamento_${budget.id.take(5)}.pdf")
-    try {
-        pdfDocument.writeTo(FileOutputStream(file))
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/pdf")
-            flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "application/pdf"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_TEXT, message)
+        putExtra(Intent.EXTRA_SUBJECT, "Orçamento ${WorkshopInfo.NAME}")
+        clipData = ClipData.newRawUri("Orçamento", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (channel == SendChannel.EMAIL && !client?.email.isNullOrBlank()) {
+            putExtra(Intent.EXTRA_EMAIL, arrayOf(client!!.email))
         }
+    }
+
+    if (channel == SendChannel.WHATSAPP) {
+        try {
+            context.startActivity(Intent(send).setPackage("com.whatsapp"))
+            return
+        } catch (e: ActivityNotFoundException) {
+            // WhatsApp não instalado: segue para o seletor
+        }
+    }
+    context.startActivity(Intent.createChooser(send, "Enviar orçamento"))
+}
+
+fun openBudgetPdf(context: Context, file: File) {
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(pdfUri(context, file), "application/pdf")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    try {
         context.startActivity(intent)
-    } catch (e: Exception) {
-        Toast.makeText(context, "Erro ao abrir PDF: ${e.message}", Toast.LENGTH_LONG).show()
-    } finally {
-        pdfDocument.close()
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(context, "Nenhum aplicativo para abrir PDF foi encontrado.", Toast.LENGTH_LONG).show()
     }
 }

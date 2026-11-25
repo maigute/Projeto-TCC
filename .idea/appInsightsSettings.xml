@@ -8,10 +8,10 @@
             <InsightsFilterSettings>
               <option name="connection">
                 <ConnectionSetting>
-                  <option name="appId" value="PLACEHOLDER" />
-                  <option name="mobileSdkAppId" value="" />
-                  <option name="projectId" value="" />
-                  <option name="projectNumber" value="" />
+                  <option name="appId" value="com.example.provabaiocomomatheus" />
+                  <option name="mobileSdkAppId" value="1:216188710352:android:3ab41d69a0514922021dd5" />
+                  <option name="projectId" value="procar-91752" />
+                  <option name="projectNumber" value="216188710352" />
                 </ConnectionSetting>
               </option>
               <option name="signal" value="SIGNAL_UNSPECIFIED" />

@@ -1,12 +1,15 @@
 package com.example.provabaiocomomatheus
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,9 +17,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** RF-015: só o Proprietário cadastra, edita o perfil e inativa usuários. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EmployeeManagementScreen(
@@ -24,6 +32,7 @@ fun EmployeeManagementScreen(
     onBack: () -> Unit
 ) {
     val users by viewModel.allUsers.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
 
     OfficeBackground {
@@ -34,7 +43,7 @@ fun EmployeeManagementScreen(
                     title = { Text("Gerenciar Funcionários", color = Color.White) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White)
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar", tint = Color.White)
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.6f))
@@ -43,7 +52,7 @@ fun EmployeeManagementScreen(
             floatingActionButton = {
                 FloatingActionButton(
                     onClick = { showAddDialog = true },
-                    containerColor = Color(0xFFE53935),
+                    containerColor = ProCarColors.Brand,
                     contentColor = Color.White
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Adicionar Funcionário")
@@ -55,12 +64,15 @@ fun EmployeeManagementScreen(
                     .padding(padding)
                     .fillMaxSize()
                     .padding(16.dp),
+                contentPadding = PaddingValues(bottom = 88.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(users) { user ->
+                items(users, key = { it.id }) { user ->
                     EmployeeCard(
                         user = user,
-                        onDelete = { viewModel.removeUser(user.id) }
+                        isMe = user.id == currentUser?.id,
+                        onToggleActive = { viewModel.setUserActive(user.id, !user.active) },
+                        onChangeRole = { role -> viewModel.changeUserRole(user.id, role) }
                     )
                 }
             }
@@ -70,39 +82,95 @@ fun EmployeeManagementScreen(
     if (showAddDialog) {
         AddEmployeeDialog(
             onDismiss = { showAddDialog = false },
-            onConfirm = { name, username, password, role ->
-                viewModel.registerUser(User(name = name, username = username, password = password, role = role))
-                showAddDialog = false
-            }
+            onCreate = { name, email, password, role, done -> viewModel.createEmployee(name, email, password, role, done) }
         )
     }
 }
 
 @Composable
-fun EmployeeCard(user: User, onDelete: () -> Unit) {
+fun EmployeeCard(
+    user: User,
+    isMe: Boolean,
+    onToggleActive: () -> Unit,
+    onChangeRole: (UserRole) -> Unit
+) {
+    var roleMenu by remember { mutableStateOf(false) }
+    var showDeactivate by remember { mutableStateOf(false) }
+
+    // Inativar tira o acesso da pessoa na hora: confirma antes
+    if (showDeactivate) {
+
+        AlertDialog(
+            onDismissRequest = { showDeactivate = false },
+            title = { Text("Inativar ${user.name}?", fontWeight = FontWeight.Bold) },
+            text = { Text("Esta pessoa não conseguirá mais entrar no ProCar. O histórico dela é mantido e você pode reativar depois.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeactivate = false
+                        onToggleActive()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ProCarColors.Danger, contentColor = Color.Black)
+                ) {
+                    Text("Inativar", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeactivate = false }) {
+                    Text("Cancelar", color = ProCarColors.TextSecondary)
+                }
+            },
+            containerColor = ProCarColors.Surface,
+            titleContentColor = ProCarColors.TextPrimary,
+            textContentColor = ProCarColors.TextSecondary
+        )
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.9f))
+        colors = CardDefaults.cardColors(
+            containerColor = if (user.active) ProCarColors.Surface else ProCarColors.SurfaceHigh
+        )
     ) {
-        Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Person, contentDescription = null, tint = Color.Gray)
+                Icon(Icons.Default.Person, contentDescription = null, tint = ProCarColors.TextSecondary)
                 Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(user.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.Black)
-                    Text("${user.username} | ${user.role.name}", fontSize = 12.sp, color = Color.DarkGray)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (isMe) "${user.name} (você)" else user.name,
+                        fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ProCarColors.TextPrimary
+                    )
+                    Text(user.email, fontSize = 14.sp, color = ProCarColors.TextSecondary)
+                    Text(
+                        if (user.active) user.role.label else "${user.role.label} · INATIVO",
+                        fontSize = 14.sp,
+                        color = if (user.active) ProCarColors.TextSecondary else ProCarColors.Danger
+                    )
                 }
             }
-            // Não permite deletar o admin "admin" para evitar bloqueio do sistema
-            if (user.username != "admin") {
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, contentDescription = "Remover", tint = Color(0xFFE53935))
+            if (!isMe) {
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    Box {
+                        TextButton(onClick = { roleMenu = true }) { Text("Mudar perfil", color = ProCarColors.Info) }
+                        DropdownMenu(expanded = roleMenu, onDismissRequest = { roleMenu = false }) {
+                            UserRole.entries.forEach { role ->
+                                DropdownMenuItem(
+                                    text = { Text(role.label) },
+                                    onClick = {
+                                        roleMenu = false
+                                        if (role != user.role) onChangeRole(role)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    TextButton(onClick = { if (user.active) showDeactivate = true else onToggleActive() }) {
+                        Text(
+                            if (user.active) "Inativar" else "Reativar",
+                            color = if (user.active) ProCarColors.Danger else ProCarColors.Success
+                        )
+                    }
                 }
             }
         }
@@ -112,42 +180,83 @@ fun EmployeeCard(user: User, onDelete: () -> Unit) {
 @Composable
 fun AddEmployeeDialog(
     onDismiss: () -> Unit,
-    onConfirm: (String, String, String, UserRole) -> Unit
+    onCreate: (name: String, email: String, password: String, role: UserRole, done: (String?) -> Unit) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var isAdmin by remember { mutableStateOf(false) }
+    var selectedRole by remember { mutableStateOf(UserRole.ATENDENTE) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var showPassword by remember { mutableStateOf(false) }
+
+    val valid = name.isNotBlank() && email.isValidEmail() && password.isStrongPassword()
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!loading) onDismiss() },
         title = { Text("Novo Funcionário") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome") })
-                OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Usuário") })
-                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Senha") })
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = isAdmin, onCheckedChange = { isAdmin = it })
-                    Text("Administrador")
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it }, label = { Text("Nome") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = email, onValueChange = { email = it.trim() }, label = { Text("E-mail (será o login)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                )
+                OutlinedTextField(
+                    value = password, onValueChange = { password = it }, label = { Text("Senha provisória") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                painter = painterResource(if (showPassword) R.drawable.ic_visibility_off else R.drawable.ic_visibility),
+                                contentDescription = if (showPassword) "Ocultar senha" else "Mostrar senha",
+                                tint = ProCarColors.TextSecondary
+                            )
+                        }
+                    },
+                    supportingText = { Text(PASSWORD_HINT) }
+                )
+
+                Text("Perfil de acesso:", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                UserRole.entries.forEach { role ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { selectedRole = role }
+                    ) {
+                        RadioButton(selected = selectedRole == role, onClick = { selectedRole = role })
+                        Text(role.label, fontSize = 16.sp)
+                    }
                 }
+
+                error?.let { Text(it, color = ProCarColors.Danger, fontSize = 14.sp) }
             }
         },
         confirmButton = {
             TextButton(
+                enabled = valid && !loading,
                 onClick = {
-                    if (name.isNotBlank() && username.isNotBlank() && password.isNotBlank()) {
-                        onConfirm(name, username, password, if (isAdmin) UserRole.ADMIN else UserRole.FUNCIONARIO)
+                    loading = true
+                    error = null
+                    onCreate(name, email, password, selectedRole) { result ->
+                        loading = false
+                        if (result == null) onDismiss() else error = result
                     }
                 }
             ) {
-                Text("Cadastrar", color = Color(0xFFE53935))
+                if (loading) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                else Text("Cadastrar", color = ProCarColors.Brand)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancelar")
-            }
+            TextButton(onClick = onDismiss, enabled = !loading) { Text("Cancelar") }
         }
     )
 }

@@ -10,11 +10,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.delay
 
+/** Abertura curta (cerca de 1,3 s): mostra a marca sem atrasar quem usa o app todo dia. */
 @Composable
 fun SplashScreen(onAnimationFinished: () -> Unit) {
     val alpha = remember { Animatable(0f) }
@@ -22,16 +24,17 @@ fun SplashScreen(onAnimationFinished: () -> Unit) {
     LaunchedEffect(key1 = true) {
         alpha.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 1000)
+            animationSpec = tween(durationMillis = 600)
         )
-        delay(2000) 
+        delay(700)
         onAnimationFinished()
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black), // Alterado para preto para sumir com as bordas
+            // Faixas acima e abaixo da arte, com o mesmo tom escuro dela, para não aparecer emenda
+            .background(Brush.verticalGradient(listOf(Color(0xFF131313), Color(0xFF19191C)))),
         contentAlignment = Alignment.Center
     ) {
         Image(
@@ -40,7 +43,7 @@ fun SplashScreen(onAnimationFinished: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .alpha(alpha.value),
-            contentScale = ContentScale.Crop // Faz a imagem preencher a tela inteira sem deixar bordas
+            contentScale = ContentScale.Fit // mostra a arte inteira: o logo não pode ser cortado
         )
     }
 }

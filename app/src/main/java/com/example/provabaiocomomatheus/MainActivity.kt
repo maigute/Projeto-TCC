@@ -3,10 +3,14 @@ package com.example.provabaiocomomatheus
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -19,7 +23,11 @@ import com.example.provabaiocomomatheus.ui.theme.AppTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // O app é sempre escuro: ícones claros na barra de status e na de navegação (antes o relógio sumia)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         setContent {
             AppTheme {
                 Surface(
@@ -28,6 +36,14 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val navController = rememberNavController()
                     val budgetViewModel: BudgetViewModel = viewModel()
+                    val context = LocalContext.current
+
+                    // Erros de regra de negócio e de escrita chegam do ViewModel e são mostrados ao usuário
+                    LaunchedEffect(budgetViewModel) {
+                        budgetViewModel.errors.collect { message ->
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        }
+                    }
 
                     NavHost(
                         navController = navController,
@@ -116,17 +132,10 @@ class MainActivity : ComponentActivity() {
                             ClientSelectionScreen(
                                 viewModel = budgetViewModel,
                                 onBack = { navController.popBackStack() },
-                                onNext = { navController.navigate(Screen.BudgetCreation.route) }
-                            )
-                        }
-
-                        composable(Screen.BudgetCreation.route) {
-                            BudgetCreationScreen(
-                                viewModel = budgetViewModel,
-                                onBack = { navController.popBackStack() },
                                 onNext = { navController.navigate(Screen.ItemSelection.route) }
                             )
                         }
+
 
                         composable(Screen.ItemSelection.route) {
                             ItemSelectionScreen(

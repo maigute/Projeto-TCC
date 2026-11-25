@@ -62,3 +62,39 @@ class DateVisualTransformation : VisualTransformation {
         return TransformedText(AnnotatedString(out), mapping)
     }
 }
+
+fun filterPlateInput(input: String): String =
+    input.filter { it.isLetterOrDigit() }.uppercase().take(7)
+
+fun String.formatPlate(): String {
+    val clean = filter { it.isLetterOrDigit() }.uppercase()
+    return if (clean.length == 7) "${clean.take(3)}-${clean.substring(3)}" else this
+}
+
+fun String.isValidPlate(): Boolean {
+    val clean = filter { it.isLetterOrDigit() }.uppercase()
+    return clean.matches(Regex("^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$"))
+}
+
+class PlateVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text.uppercase()
+        val out = if (raw.length > 3) "${raw.take(3)}-${raw.substring(3)}" else raw
+
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                if (offset <= 3) return offset
+                if (offset <= 7) return offset + 1
+                return out.length
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                if (offset <= 3) return offset
+                if (offset <= 8) return (offset - 1).coerceAtLeast(0).coerceAtMost(raw.length)
+                return raw.length
+            }
+        }
+        return TransformedText(AnnotatedString(out), mapping)
+    }
+}
+

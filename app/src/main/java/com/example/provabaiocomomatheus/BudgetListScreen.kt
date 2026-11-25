@@ -5,9 +5,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,15 +24,13 @@ fun BudgetListScreen(
     onEditBudget: () -> Unit
 ) {
     val budgets by viewModel.budgets.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
 
-    // Filtra apenas os PENDENTES e pela busca (nome ou placa)
-    val filteredBudgets = budgets.filter { 
-        it.status == BudgetStatus.PENDENTE && (
-            it.client?.name?.contains(searchQuery, ignoreCase = true) == true ||
-            it.client?.plate?.contains(searchQuery, ignoreCase = true) == true
-        )
-    }
+    // Mais novos primeiro; a busca ignora acento e aceita cliente, placa, telefone, veículo ou serviço
+    val filteredBudgets = budgets
+        .sortedByDescending { it.dateMillis() }
+        .filter { it.status.isOpen && it.matchesSearch(searchQuery) }
 
     OfficeBackground {
         Scaffold(
@@ -45,7 +40,7 @@ fun BudgetListScreen(
                     title = { Text("Orçamentos Pendentes", color = Color.White, fontWeight = FontWeight.Bold) },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White)
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar", tint = Color.White)
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.6f))
@@ -53,26 +48,33 @@ fun BudgetListScreen(
             }
         ) { padding ->
             Column(modifier = Modifier.padding(padding).fillMaxSize()) {
-                // Barra de Busca Profissional
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Buscar por cliente ou placa...", color = Color.Gray) },
+                    placeholder = { Text("Cliente, placa, telefone ou serviço...", color = ProCarColors.TextSecondary) },
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color.Gray) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ProCarColors.TextSecondary) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                         focusedContainerColor = Color.Black.copy(alpha = 0.3f),
                         unfocusedContainerColor = Color.Black.copy(alpha = 0.3f),
-                        focusedBorderColor = Color(0xFFE53935)
+                        focusedBorderColor = ProCarColors.Brand
                     ),
                     singleLine = true
                 )
 
                 if (filteredBudgets.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Nenhum orçamento pendente encontrado", color = Color.White)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(32.dp)
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(64.dp), tint = ProCarColors.TextSecondary)
+                            Text("Nenhum orçamento pendente", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            Text("Crie um novo orçamento no menu principal", color = ProCarColors.TextSecondary, fontSize = 14.sp)
+                        }
                     }
                 } else {
                     LazyColumn(
@@ -86,10 +88,13 @@ fun BudgetListScreen(
                                 onClick = { onSelectBudget(budget.id) },
                                 onDelete = { viewModel.deleteBudget(budget.id) },
                                 onApprove = { viewModel.updateBudgetStatus(budget.id, BudgetStatus.APROVADO) },
+                                onReject = { viewModel.updateBudgetStatus(budget.id, BudgetStatus.REPROVADO) },
+                                onConclude = { viewModel.updateBudgetStatus(budget.id, BudgetStatus.CONCLUIDO) },
                                 onEdit = {
                                     viewModel.loadBudgetForEditing(budget)
                                     onEditBudget()
-                                }
+                                },
+                                userRole = currentUser?.role ?: UserRole.PROPRIETARIO
                             )
                         }
                     }
