@@ -1,0 +1,120 @@
+rules_version = '2';
+
+// Regras de segurança do ProCar (RNF-005, RN-003, RN-007, RN-008).
+// Valem no servidor: protegem os dados mesmo contra um aplicativo modificado.
+//
+// Perfis (campo "role" em users/{uid}): PROPRIETARIO > GERENTE > ATENDENTE
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- funções auxiliares ----------
+    function profilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function hasProfile() {
+      return request.auth != null && exists(profilePath());
+    }
+    // Usuário logado, com perfil e ativo. Conta anônima nunca tem perfil, então é recusada.
+    function active() {
+      return hasProfile() && get(profilePath()).data.active == true;
+    }
+    function role() {
+      return get(profilePath()).data.role;
+    }
+    function isOwner() {
+      return active() && role() == 'PROPRIETARIO';
+    }
+    function isManager() {
+      return active() && (role() == 'PROPRIETARIO' || role() == 'GERENTE');
+    }
+
+    // Orçamento "em aberto" ainda pode ser editado (RN-003)
+    function openStatus(s) {
+      return s in ['RASCUNHO', 'PENDENTE', 'ENVIADO'];
+    }
+    // Ciclo de vida do orçamento (RN-004): só Aprovado conclui
+    function validTransition(from, to) {
+      return (from in ['PENDENTE', 'ENVIADO'] && to in ['APROVADO', 'REPROVADO'])
+          || (from == 'APROVADO' && to == 'CONCLUIDO');
+    }
+
+    // ---------- usuários (RF-014 / RF-015) ----------
+    match /users/{uid} {
+      // Cada um lê o próprio perfil (necessário no login); o proprietário lê todos
+      allow get: if request.auth != null && (request.auth.uid == uid || isOwner());
+      allow list: if isOwner();
+
+      // O proprietário cadastra usuários. A única exceção é o primeiro acesso: a pessoa cria o
+      // próprio perfil de PROPRIETARIO, uma única vez (enquanto meta/owner não existir).
+      allow create: if isOwner()
+        || (request.auth != null
+            && request.auth.uid == uid
+            && request.resource.data.role == 'PROPRIETARIO'
+            && request.resource.data.active == true
+            && !exists(/databases/$(database)/documents/meta/owner));
+
+      allow update: if isOwner()
+        && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'active']);
+
+      allow delete: if false; // usuários são inativados, não apagados
+    }
+
+    // Marca que o proprietário já foi cadastrado (fecha o "primeiro acesso")
+    match /meta/{doc} {
+      allow get: if doc == 'owner';
+      allow create: if doc == 'owner'
+        && request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && !exists(/databases/$(database)/documents/meta/owner);
+      allow list, update, delete: if false;
+    }
+
+    // ---------- clientes e veículos (RF-001 / RF-002) ----------
+    match /clients/{id} {
+      allow read, create, update: if active();
+      allow delete: if isManager();
+    }
+
+    // ---------- orçamentos (RF-004 a RF-008) ----------
+    match /budgets/{id} {
+      allow read: if active();
+
+      // Orçamento novo nasce em aberto
+      allow create: if active() && openStatus(request.resource.data.status);
+
+      allow update: if active() && (
+        // Qualquer perfil edita orçamento em aberto; o status só pode ficar igual ou virar ENVIADO
+        (openStatus(resource.data.status)
+          && (request.resource.data.status == resource.data.status
+              || request.resource.data.status == 'ENVIADO'))
+        // Gerente e proprietário mudam o status (aprovar, reprovar, concluir), sem tocar no resto
+        || (isManager()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusHistory'])
+            && validTransition(resource.data.status, request.resource.data.status))
+      );
+
+      // Concluído gerou entrada no caixa e nunca é apagado
+      allow delete: if active()
+        && resource.data.status != 'CONCLUIDO'
+        && (isManager() || openStatus(resource.data.status));
+    }
+
+    // ---------- caixa (RF-011 a RF-013) ----------
+    match /cash_transactions/{id} {
+      // O atendente não acessa o financeiro (RN-008)
+      allow read: if isManager();
+
+      allow create: if isManager()
+        && request.resource.data.value is number
+        && request.resource.data.value > 0
+        && request.resource.data.type in ['ENTRADA', 'SAIDA'];
+
+      // RN-007: lançamento não é alterado nem apagado (correção é por estorno).
+      // Regravar exatamente o mesmo conteúdo é permitido: mantém a entrada única idempotente (RN-005).
+      allow update: if isManager() && request.resource.data == resource.data;
+      allow delete: if false;
+    }
+
+    // Todo o resto fica bloqueado
+  }
+}
