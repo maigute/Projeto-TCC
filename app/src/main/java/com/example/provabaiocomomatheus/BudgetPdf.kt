@@ -15,15 +15,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/**
- * Dados da oficina que saem no cabeçalho do PDF (RF-009).
- * Preencha TELEFONE e ENDERECO: campos em branco simplesmente não aparecem no PDF.
- */
-object WorkshopInfo {
-    const val NAME = "Auto Center ProCar"
-    const val PHONE = ""
-    const val ADDRESS = ""
-}
+/** Por quanto tempo um PDF gerado fica guardado no aparelho (o PDF tem dados do cliente: não precisa ficar guardado). */
+private const val PDF_RETENTION_MS = 24L * 60 * 60 * 1000
 
 /** RN-006: todo orçamento tem validade padrão de 7 dias. */
 const val BUDGET_VALIDITY_DAYS = 7
@@ -54,7 +47,7 @@ private const val COL_QTY_R = 400f
 private const val COL_UNIT_R = 485f
 private const val COL_TOTAL_R = CONTENT_RIGHT - 5f
 
-private class Pager(private val doc: PdfDocument) {
+private class Pager(private val doc: PdfDocument, private val footerText: String) {
     var number = 0
         private set
     private var page: PdfDocument.Page? = null
@@ -82,7 +75,7 @@ private class Pager(private val doc: PdfDocument) {
 
     fun finish() {
         page?.let {
-            canvas.drawText("${WorkshopInfo.NAME} · Página $number", MARGIN, PAGE_H - 30f, footerPaint)
+            canvas.drawText("$footerText · Página $number", MARGIN, PAGE_H - 30f, footerPaint)
             doc.finishPage(it)
         }
         page = null
@@ -90,10 +83,10 @@ private class Pager(private val doc: PdfDocument) {
 }
 
 /** Gera o PDF do orçamento (RF-009). Aceita qualquer quantidade de itens: quebra em várias páginas. */
-fun generateBudgetPdf(context: Context, budget: Budget): File {
+fun generateBudgetPdf(context: Context, budget: Budget, workshop: WorkshopSettings): File {
     val doc = PdfDocument()
     try {
-        val pager = Pager(doc)
+        val pager = Pager(doc, workshop.name)
 
         val title = paint(22f, bold = true).apply { textAlign = Paint.Align.RIGHT }
         val h1 = paint(16f, bold = true)
@@ -115,9 +108,9 @@ fun generateBudgetPdf(context: Context, budget: Budget): File {
         logo?.let { c.drawBitmap(it, MARGIN, MARGIN, null) }
 
         var hy = MARGIN + 22f
-        c.drawText(WorkshopInfo.NAME, textX, hy, h1)
-        if (WorkshopInfo.PHONE.isNotBlank()) { hy += 16f; c.drawText("Tel.: ${WorkshopInfo.PHONE}", textX, hy, body) }
-        if (WorkshopInfo.ADDRESS.isNotBlank()) { hy += 14f; c.drawText(WorkshopInfo.ADDRESS, textX, hy, body) }
+        c.drawText(workshop.name, textX, hy, h1)
+        if (workshop.phone.isNotBlank()) { hy += 16f; c.drawText("Tel.: ${formatPhone(workshop.phone)}", textX, hy, body) }
+        if (workshop.address.isNotBlank()) { hy += 14f; c.drawText(workshop.address, textX, hy, body) }
 
         c.drawText("ORÇAMENTO", CONTENT_RIGHT, MARGIN + 22f, title)
         c.drawText("Nº ${budget.id.take(6).uppercase()}", CONTENT_RIGHT, MARGIN + 40f, bodyRight)
@@ -133,7 +126,7 @@ fun generateBudgetPdf(context: Context, budget: Budget): File {
         c.drawText("VEÍCULO", 320f, pager.y, h2)
         pager.y += 16f
         c.drawText(client?.name ?: "-", MARGIN, pager.y, body)
-        c.drawText("${client?.vehicle.orEmpty()}  ·  ${client?.plate.orEmpty()}".trim(), 320f, pager.y, body)
+        c.drawText("${client?.vehicle.orEmpty()}  ·  ${client?.plate?.formatPlate().orEmpty()}".trim(), 320f, pager.y, body)
         pager.y += 14f
         client?.phone?.takeIf { it.isNotBlank() }?.let { c.drawText("Tel.: ${formatPhone(it)}", MARGIN, pager.y, body) }
         val details = listOfNotNull(
@@ -172,16 +165,27 @@ fun generateBudgetPdf(context: Context, budget: Budget): File {
         }
 
         // ---- Totais (o bloco inteiro fica junto na mesma página) ----
-        pager.ensureSpace(90f)
+        pager.ensureSpace(125f)
         pager.y += 12f
         val cv = pager.canvas
         val labelX = 360f
+        // RF-005: subtotal de peças e de mão de obra (só o tipo que existe no orçamento)
+        if (budget.partsSubTotal > 0) {
+            cv.drawText("Peças:", labelX, pager.y, body)
+            cv.drawText(budget.partsSubTotal.toCurrency(), COL_TOTAL_R, pager.y, bodyRight)
+            pager.y += 16f
+        }
+        if (budget.laborSubTotal > 0) {
+            cv.drawText("Mão de obra:", labelX, pager.y, body)
+            cv.drawText(budget.laborSubTotal.toCurrency(), COL_TOTAL_R, pager.y, bodyRight)
+            pager.y += 16f
+        }
         cv.drawText("Subtotal:", labelX, pager.y, body)
         cv.drawText(budget.subTotal.toCurrency(), COL_TOTAL_R, pager.y, bodyRight)
-        if (budget.discount > 0) {
+        if (budget.appliedDiscount > 0) {
             pager.y += 16f
             cv.drawText("Desconto:", labelX, pager.y, body)
-            cv.drawText("- ${budget.discount.toCurrency()}", COL_TOTAL_R, pager.y, bodyRight)
+            cv.drawText("- ${budget.appliedDiscount.toCurrency()}", COL_TOTAL_R, pager.y, bodyRight)
         }
         pager.y += 28f
         fill.color = Color.parseColor("#EEEEEE")
@@ -215,8 +219,13 @@ fun generateBudgetPdf(context: Context, budget: Budget): File {
 
         pager.finish()
 
-        val dir = context.getExternalFilesDir(null) ?: context.filesDir
+        // Subpasta própria: o FileProvider expõe só ela, e não a pasta inteira do app
+        val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "pdfs").apply { mkdirs() }
         val plate = budget.client?.plate?.filter { it.isLetterOrDigit() }.orEmpty().ifBlank { "orcamento" }
+        // O PDF tem dados do cliente: os antigos (mais de 24 h) não ficam no aparelho.
+        dir.listFiles { f -> f.extension == "pdf" && System.currentTimeMillis() - f.lastModified() > PDF_RETENTION_MS }
+            ?.forEach { it.delete() }
+
         val file = File(dir, "Orcamento_${plate}_${budget.id.take(6)}.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         return file

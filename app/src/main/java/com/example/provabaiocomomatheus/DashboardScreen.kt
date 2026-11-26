@@ -6,7 +6,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -30,7 +30,7 @@ fun DashboardScreen(
     onNavigateToList: () -> Unit,
     onNavigateToApproved: () -> Unit,
     onNavigateToCashFlow: () -> Unit,
-    onNavigateToEmployees: () -> Unit,
+    onNavigateToSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
     val budgets by viewModel.budgets.collectAsState()
@@ -150,6 +150,7 @@ fun DashboardScreen(
                         icon = Icons.Default.CheckCircle,
                         onClick = onNavigateToApproved
                     )
+
                     
                     // Gerente e Proprietário acessam o Caixa
                     if (canSeeFinance) {
@@ -160,12 +161,12 @@ fun DashboardScreen(
                         )
                     }
                     
-                    // Apenas Proprietário gerencia funcionários
-                    if (currentUser?.role == UserRole.PROPRIETARIO) {
+                    // Dados da oficina e funcionários ficam numa área só. O atendente não tem nada ali, então não vê o botão
+                    if (canSeeFinance) {
                         DashboardButton(
-                            text = "Gerenciar Funcionários",
-                            icon = Icons.Default.Person,
-                            onClick = onNavigateToEmployees
+                            text = "Configurações",
+                            icon = Icons.Default.Settings,
+                            onClick = onNavigateToSettings
                         )
                     }
                 }

@@ -23,7 +23,7 @@ enum class UserRole(val label: String) {
 /** Validação simples de e-mail (a validação de verdade é do Firebase). */
 fun String.isValidEmail(): Boolean = trim().matches(Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))
 
-/** Regra de senha do ProCar (o Firebase exige só 6 caracteres; aqui é mais forte por causa da LGPD). */
+/** Regra de senha do ProCar (o Firebase exige só 6 caracteres; aqui é mais forte, por segurança). */
 const val MIN_PASSWORD_LENGTH = 8
 const val PASSWORD_HINT = "Mínimo de $MIN_PASSWORD_LENGTH caracteres, com letra e número"
 
@@ -96,6 +96,22 @@ data class StatusChange(
     val userName: String
 )
 
+/**
+ * Dados da oficina que saem no cabeçalho do PDF (RF-009). Proprietario e gerente editam em
+ * "Configurações da Oficina". Os valores abaixo são o conjunto de TESTE usado enquanto ninguém salvou nada.
+ */
+data class WorkshopSettings(
+    val name: String = "Auto Center ProCar",
+    val phone: String = "62999990000",
+    val address: String = "Rua das Oficinas, 123 - Aparecida de Goiânia/GO"
+)
+
+/** Nome é obrigatório; telefone é opcional, mas se vier precisa ter DDD + número (10 ou 11 dígitos). */
+fun WorkshopSettings.isValid(): Boolean {
+    val digits = phone.filter { it.isDigit() }
+    return name.isNotBlank() && (digits.isEmpty() || digits.length in 10..11)
+}
+
 enum class ItemType { PECA, SERVICO }
 
 /** Veículo cadastrado de um cliente (RF-002). */
@@ -122,7 +138,7 @@ fun SavedClient.toBudgetClient(vehicle: Vehicle) = Client(
     name = name,
     phone = phone,
     vehicle = vehicle.model,
-    plate = vehicle.plate,
+    plate = vehicle.plate.formatPlate(),
     email = email,
     year = vehicle.year,
     mileage = vehicle.mileage
@@ -211,7 +227,7 @@ fun mergeClients(saved: List<SavedClient>, budgetClients: List<Client>): List<Sa
             // id fixo (derivado da placa) para não mudar a cada atualização da lista
             id = "v-" + c.plate.plateKey().ifBlank { c.vehicle.normalizeForSearch() },
             model = c.vehicle,
-            plate = c.plate,
+            plate = c.plate.formatPlate(),
             year = c.year,
             mileage = c.mileage
         )
@@ -258,8 +274,18 @@ data class Budget(
     val statusHistory: List<StatusChange> = emptyList()
 ) {
     val subTotal: Double get() = items.sumOf { it.totalValue }
-    val totalValue: Double get() = subTotal - discount
-    val totalProfit: Double get() = items.sumOf { it.totalProfit } - discount
+
+    /** RF-005: subtotal só das peças e subtotal só da mão de obra (serviços). */
+    val partsSubTotal: Double get() = items.filter { it.type == ItemType.PECA }.sumOf { it.totalValue }
+    val laborSubTotal: Double get() = items.filter { it.type == ItemType.SERVICO }.sumOf { it.totalValue }
+
+    /**
+     * Desconto realmente aplicado: nunca negativo e nunca maior que o subtotal (RN-002). Se os itens
+     * mudarem depois de o desconto ser digitado, o total não fica negativo.
+     */
+    val appliedDiscount: Double get() = discount.coerceIn(0.0, subTotal)
+    val totalValue: Double get() = subTotal - appliedDiscount
+    val totalProfit: Double get() = items.sumOf { it.totalProfit } - appliedDiscount
 }
 
 enum class TransactionType { ENTRADA, SAIDA }

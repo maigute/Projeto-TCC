@@ -69,6 +69,12 @@ service cloud.firestore {
       allow list, update, delete: if false;
     }
 
+    // ---------- dados da oficina (cabeçalho do PDF) ----------
+    match /settings/{doc} {
+      allow read: if active();
+      allow write: if isManager(); // só proprietário e gerente configuram
+    }
+
     // ---------- clientes e veículos (RF-001 / RF-002) ----------
     match /clients/{id} {
       allow read, create, update: if active();

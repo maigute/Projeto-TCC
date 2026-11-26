@@ -78,7 +78,7 @@ class BudgetCalculationTest {
         val client = joao.toBudgetClient(joao.vehicles[1])
         assertEquals(joao.id, client.id)
         assertEquals("Palio", client.vehicle)
-        assertEquals("XYZ9K88", client.plate)
+        assertEquals("XYZ-9K88", client.plate) // a placa vai para o orçamento já padronizada, com hífen
         assertEquals("João da Silva", client.name)
     }
 
@@ -235,6 +235,139 @@ class BudgetCalculationTest {
         assertEquals("(62) 99154-6522", formatPhone("62991546522"))
         assertEquals("(62) 3333-4444", formatPhone("6233334444"))
         assertEquals("123", formatPhone("123"))
+    }
+
+    @Test
+    fun digitacaoDaPlacaSoAceitaOQueCabeEmCadaPosicao() {
+        assertEquals("ABC1D23", filterPlateInput("abc1d23"))      // Mercosul
+        assertEquals("ABC1234", filterPlateInput("ABC-1234"))      // antiga; o hífen é ignorado
+        assertEquals("", filterPlateInput("1234567"))              // números não entram nas 3 primeiras
+        assertEquals("AB", filterPlateInput("AB1"))                // o 3º precisa ser letra
+        assertEquals("ABC1", filterPlateInput("ABCXYZ1"))         // a 4ª precisa ser número
+        assertEquals("ABC1D23", filterPlateInput("ABC1D23999"))   // no máximo 7
+        assertEquals("BC", filterPlateInput("ÁBC"))                // letra com acento não existe em placa: é ignorada
+    }
+
+    @Test
+    fun placaValidaAceitaAntigaEMercosul() {
+        assertTrue("ABC1D23".isValidPlate())
+        assertTrue("abc-1d23".isValidPlate())
+        assertTrue("ABC-1234".isValidPlate())
+        assertFalse("ABC123".isValidPlate())     // curta
+        assertFalse("1234567".isValidPlate())    // sem letras
+        assertFalse("ABCD123".isValidPlate())    // 4ª posição não é número
+        assertFalse("".isValidPlate())
+    }
+
+    @Test
+    fun placaEPadronizadaComHifenParaGravarEMostrar() {
+        assertEquals("ABC-1D23", "abc1d23".formatPlate())
+        assertEquals("ABC-1D23", "ABC-1D23".formatPlate())
+        assertEquals("ABC-1234", " abc 1234 ".formatPlate())
+        assertEquals("ABC", "abc".formatPlate())   // incompleta: só maiúsculas, sem inventar hífen
+        assertEquals("", "".formatPlate())
+    }
+
+    @Test
+    fun clienteEscolhidoVaiParaOOrcamentoComPlataPadronizada() {
+        val cliente = SavedClient(
+            id = "c1", name = "José", phone = "62991546522",
+            vehicles = listOf(Vehicle(id = "v1", model = "Fusca", plate = "ttt2565"))
+        )
+        assertEquals("TTT-2565", cliente.toBudgetClient(cliente.vehicles[0]).plate)
+    }
+
+    @Test
+    fun mesmoCarroComESemHifenNaoDuplicaNoCadastro() {
+        val cadastrado = SavedClient(
+            id = "c1", name = "José", phone = "62991546522",
+            vehicles = listOf(Vehicle(id = "v1", model = "Fusca", plate = "TTT-2565"))
+        )
+        val resultado = mergeClients(
+            listOf(cadastrado),
+            listOf(Client(name = "José", phone = "62991546522", vehicle = "Fusca", plate = "ttt2565"))
+        )
+        assertEquals(1, resultado.single().vehicles.size)
+    }
+
+    @Test
+    fun dadosDeTesteDaOficinaJaVemPreenchidosEValidos() {
+        val teste = WorkshopSettings()
+        assertTrue(teste.name.isNotBlank())
+        assertTrue(teste.phone.isNotBlank())
+        assertTrue(teste.address.isNotBlank())
+        assertTrue(teste.isValid())
+    }
+
+    @Test
+    fun dadosDaOficinaExigemNomeETelefoneComDdd() {
+        assertTrue(WorkshopSettings(name = "Oficina", phone = "", address = "").isValid())   // telefone é opcional
+        assertTrue(WorkshopSettings(name = "Oficina", phone = "62999990000").isValid())
+        assertTrue(WorkshopSettings(name = "Oficina", phone = "(62) 3333-4444").isValid())
+        assertFalse(WorkshopSettings(name = "", phone = "62999990000").isValid())            // nome obrigatório
+        assertFalse(WorkshopSettings(name = "Oficina", phone = "99999").isValid())           // sem DDD
+    }
+
+    @Test
+    fun dinheiroSempreNoPadraoBrasileiroComMilharEVirgula() {
+        // O NumberFormat usa espaço não separável entre R$ e o número: normaliza para comparar
+        fun Double.br() = toCurrency().replace(' ', ' ')
+        assertEquals("R$ 1.250,50", 1250.5.br())
+        assertEquals("R$ 120,00", 120.0.br())
+        assertEquals("R$ 0,00", 0.0.br())
+        assertEquals("R$ 1.234.567,89", 1234567.89.br())
+    }
+
+    @Test
+    fun valorNoCampoDeDigitacaoVoltaIgualAoLer() {
+        assertEquals("120,00", 120.0.toInputString())
+        assertEquals("1250,50", 1250.5.toInputString())
+        assertEquals(120.0, 120.0.toInputString().parseMoney()!!, 0.001)
+        assertEquals(1250.5, 1250.5.toInputString().parseMoney()!!, 0.001)
+    }
+
+    @Test
+    fun descontoMaiorQueOSubtotalNuncaDeixaOTotalNegativo() {
+        // Acontece quando se tiram itens depois de definir o desconto
+        val orcamento = Budget(
+            items = listOf(BudgetItem(name = "Serviço", value = 100.0, quantity = 1)),
+            discount = 150.0
+        )
+        assertEquals(100.0, orcamento.appliedDiscount, 0.001)
+        assertEquals(0.0, orcamento.totalValue, 0.001)
+    }
+
+    @Test
+    fun descontoNegativoOuNormalContinuaCorreto() {
+        val itens = listOf(BudgetItem(name = "Peça", value = 200.0, quantity = 2))
+        assertEquals(0.0, Budget(items = itens, discount = -30.0).appliedDiscount, 0.001)
+        assertEquals(350.0, Budget(items = itens, discount = 50.0).totalValue, 0.001)
+    }
+
+    @Test
+    fun subtotalSeparaPecasDeMaoDeObra() {
+        // RF-005
+        val orcamento = Budget(
+            items = listOf(
+                BudgetItem(name = "Troca de óleo", type = ItemType.SERVICO, value = 120.0, quantity = 1),
+                BudgetItem(name = "Filtro", type = ItemType.PECA, value = 40.0, quantity = 2),
+                BudgetItem(name = "Pastilha", type = ItemType.PECA, value = 150.0, quantity = 1),
+                BudgetItem(name = "Alinhamento", type = ItemType.SERVICO, value = 80.0, quantity = 1)
+            ),
+            discount = 30.0
+        )
+        assertEquals(230.0, orcamento.partsSubTotal, 0.001)   // 2 x 40 + 150
+        assertEquals(200.0, orcamento.laborSubTotal, 0.001)   // 120 + 80
+        assertEquals(430.0, orcamento.subTotal, 0.001)        // peças + mão de obra
+        assertEquals(400.0, orcamento.totalValue, 0.001)      // menos o desconto
+    }
+
+    @Test
+    fun subtotalDeUmTipoSoFicaZeroNoOutro() {
+        val soServico = Budget(items = listOf(BudgetItem(name = "Revisão", type = ItemType.SERVICO, value = 350.0)))
+        assertEquals(0.0, soServico.partsSubTotal, 0.001)
+        assertEquals(350.0, soServico.laborSubTotal, 0.001)
+        assertEquals(0.0, Budget().partsSubTotal + Budget().laborSubTotal, 0.001)
     }
 
     @Test

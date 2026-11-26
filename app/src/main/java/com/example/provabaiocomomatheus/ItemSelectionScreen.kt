@@ -1,5 +1,6 @@
 package com.example.provabaiocomomatheus
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
@@ -17,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -76,18 +79,6 @@ fun ItemSelectionScreen(
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.6f))
                 )
-            },
-            floatingActionButton = {
-                FloatingActionButton(
-                    onClick = {
-                        itemToEdit = null
-                        showDialog = true
-                    },
-                    containerColor = ProCarColors.Brand,
-                    contentColor = Color.White
-                ) {
-                    Text("+", fontSize = 24.sp)
-                }
             }
         ) { padding ->
             Column(
@@ -98,7 +89,19 @@ fun ItemSelectionScreen(
             ) {
                 if (budget.items.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text("Nenhum item adicionado", color = Color.White)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        ) {
+                            Text("Nenhum item ainda", color = ProCarColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            Text(
+                                "Toque em “Adicionar serviço ou peça” para montar o orçamento.",
+                                color = ProCarColors.TextSecondary,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 } else {
                     LazyColumn(
@@ -121,13 +124,46 @@ fun ItemSelectionScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                // Total parcial: o funcionário vê o valor crescer a cada item
+                if (budget.items.isNotEmpty()) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Total parcial", color = ProCarColors.TextSecondary, fontSize = 14.sp)
+                        Text(
+                            budget.subTotal.toCurrency(),
+                            color = ProCarColors.TextPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 18.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                // Ação principal escrita (antes era só um "+" flutuante que cobria o botão de baixo)
+                OutlinedButton(
+                    onClick = {
+                        itemToEdit = null
+                        showDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    border = BorderStroke(1.5.dp, ProCarColors.Brand)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, tint = ProCarColors.Brand)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Adicionar serviço ou peça", fontWeight = FontWeight.Bold, color = ProCarColors.Brand)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
                 Button(
                     onClick = onNext,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ProCarColors.Brand),
                     enabled = budget.items.isNotEmpty()
                 ) {
-                    Text("Revisar Orçamento", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (budget.items.isEmpty()) "Adicione ao menos um item" else "Revisar Orçamento",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
@@ -168,9 +204,9 @@ fun ItemCard(item: BudgetItem, canSeeProfit: Boolean, onEdit: () -> Unit, onDele
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = item.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ProCarColors.TextPrimary)
                 if (item.type == ItemType.PECA) {
-                    Text("PEÇA - Qtd: ${item.quantity} x R$ %.2f".format(item.value), fontSize = 14.sp, color = ProCarColors.TextSecondary)
+                    Text("PEÇA - Qtd: ${item.quantity} x ${item.value.toCurrency()}", fontSize = 14.sp, color = ProCarColors.TextSecondary)
                     if (canSeeProfit) {
-                        Text("Lucro: R$ %.2f".format(item.totalProfit), fontSize = 14.sp, color = ProCarColors.Success)
+                        Text("Lucro: ${item.totalProfit.toCurrency()}", fontSize = 14.sp, color = ProCarColors.Success)
                     }
                 } else {
                     Text("SERVIÇO - Mão de obra", fontSize = 14.sp, color = ProCarColors.TextSecondary)
@@ -180,7 +216,7 @@ fun ItemCard(item: BudgetItem, canSeeProfit: Boolean, onEdit: () -> Unit, onDele
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("R$ %.2f".format(item.totalValue), fontWeight = FontWeight.ExtraBold, color = ProCarColors.TextPrimary)
+                Text(item.totalValue.toCurrency(), fontWeight = FontWeight.ExtraBold, color = ProCarColors.TextPrimary)
                 IconButton(onClick = onEdit) {
                     Icon(Icons.Default.Edit, contentDescription = "Editar item", tint = ProCarColors.TextSecondary)
                 }
@@ -202,12 +238,19 @@ fun AddItemDialog(
     var name by remember { mutableStateOf(itemToEdit?.name ?: "") }
     var type by remember { mutableStateOf(itemToEdit?.type ?: ItemType.SERVICO) }
     
-    var servicePriceStr by remember { mutableStateOf(if (itemToEdit != null && itemToEdit.type == ItemType.SERVICO) itemToEdit.value.toString() else "") }
-    var costPriceStr by remember { mutableStateOf(if (itemToEdit != null && itemToEdit.type == ItemType.PECA) itemToEdit.costPrice.toString() else "") }
-    var profitStr by remember { mutableStateOf(if (itemToEdit != null && itemToEdit.type == ItemType.PECA) itemToEdit.profit.toString() else "") }
+    var servicePriceStr by remember { mutableStateOf(if (itemToEdit != null && itemToEdit.type == ItemType.SERVICO) itemToEdit.value.toInputString() else "") }
+    var costPriceStr by remember { mutableStateOf(if (itemToEdit != null && itemToEdit.type == ItemType.PECA) itemToEdit.costPrice.toInputString() else "") }
+    var profitStr by remember { mutableStateOf(if (itemToEdit != null && itemToEdit.type == ItemType.PECA) itemToEdit.profit.toInputString() else "") }
     var qtyStr by remember { mutableStateOf(if (itemToEdit != null) itemToEdit.quantity.toString() else "1") }
-    var salePriceStr by remember { mutableStateOf(if (itemToEdit != null && itemToEdit.type == ItemType.PECA) itemToEdit.value.toString() else "") }
+    var salePriceStr by remember { mutableStateOf(if (itemToEdit != null && itemToEdit.type == ItemType.PECA) itemToEdit.value.toInputString() else "") }
     var deadline by remember { mutableStateOf(itemToEdit?.deadline ?: "") }
+
+    // Item de R$ 0,00 quase sempre é engano de digitação: só habilita "Adicionar" com preço maior que zero
+    val priceOk = when {
+        type == ItemType.SERVICO -> (servicePriceStr.parseMoney() ?: 0.0) > 0.0
+        canSeeProfit -> ((costPriceStr.parseMoney() ?: 0.0) + (profitStr.parseMoney() ?: 0.0)) > 0.0
+        else -> (salePriceStr.parseMoney() ?: 0.0) > 0.0
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -232,7 +275,7 @@ fun AddItemDialog(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = Color.White,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                textAlign = TextAlign.Center
                             )
                         }
                         Surface(
@@ -246,7 +289,7 @@ fun AddItemDialog(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 color = Color.White,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -272,9 +315,9 @@ fun AddItemDialog(
                                 selected = name == suggestion,
                                 onClick = {
                                     name = suggestion
-                                    if (suggestion == "Troca de Óleo") servicePriceStr = "120.0"
-                                    if (suggestion == "Alinhamento") servicePriceStr = "80.0"
-                                    if (suggestion == "Revisão") servicePriceStr = "350.0"
+                                    if (suggestion == "Troca de Óleo") servicePriceStr = "120,00"
+                                    if (suggestion == "Alinhamento") servicePriceStr = "80,00"
+                                    if (suggestion == "Revisão") servicePriceStr = "350,00"
                                 },
                                 label = { Text(suggestion, fontSize = 13.sp) },
                                 colors = FilterChipDefaults.filterChipColors(
@@ -353,7 +396,8 @@ fun AddItemDialog(
                             cost = itemToEdit?.costPrice ?: 0.0
                             prof = if (cost > 0) unitPrice - cost else 0.0
                         }
-                        val qty = qtyStr.toIntOrNull() ?: 1
+                        // RN-002: quantidade nunca é zero nem negativa
+                        val qty = (qtyStr.toIntOrNull() ?: 1).coerceAtLeast(1)
                         if (itemToEdit != null) {
                             itemToEdit.copy(
                                 name = name,
@@ -378,7 +422,7 @@ fun AddItemDialog(
                     }
                     onSave(finalItem)
                 }
-            }) {
+            }, enabled = name.isNotBlank() && priceOk) {
                 Text(if (itemToEdit != null) "Salvar" else "Adicionar")
             }
         },

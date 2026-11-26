@@ -108,7 +108,10 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
 
     val budgets: StateFlow<List<Budget>> = callbackFlow {
         val listener = db.collection("budgets").addSnapshotListener { snapshot, error ->
-            if (error != null) return@addSnapshotListener
+            if (error != null) {
+                reportListenerError("os orçamentos", error)
+                return@addSnapshotListener
+            }
             if (snapshot != null) {
                 trySend(snapshot.documents.map { it.toBudget() })
             }
@@ -119,7 +122,10 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
     /** Clientes cadastrados (coleção `clients`), com seus veículos. */
     val savedClients: StateFlow<List<SavedClient>> = callbackFlow {
         val listener = db.collection("clients").addSnapshotListener { snapshot, error ->
-            if (error != null) return@addSnapshotListener
+            if (error != null) {
+                reportListenerError("os clientes", error)
+                return@addSnapshotListener
+            }
             if (snapshot != null) {
                 trySend(snapshot.documents.map { it.toSavedClient() }.sortedBy { it.name.lowercase() })
             }
@@ -135,9 +141,33 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
         mergeClients(saved, list.mapNotNull { it.client })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Dados da oficina (documento settings/workshop). Sem documento, vale o conjunto de teste pré-definido. */
+    val workshop: StateFlow<WorkshopSettings> = callbackFlow {
+        val listener = db.collection("settings").document("workshop").addSnapshotListener { snapshot, error ->
+            if (error != null) return@addSnapshotListener
+            val defaults = WorkshopSettings()
+            trySend(
+                if (snapshot != null && snapshot.exists()) {
+                    WorkshopSettings(
+                        name = snapshot.getString("name") ?: defaults.name,
+                        phone = snapshot.getString("phone") ?: defaults.phone,
+                        address = snapshot.getString("address") ?: defaults.address
+                    )
+                } else {
+                    defaults
+                }
+            )
+        }
+        awaitClose { listener.remove() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WorkshopSettings())
+
     val transactions: StateFlow<List<CashTransaction>> = callbackFlow {
         val listener = db.collection("cash_transactions").addSnapshotListener { snapshot, error ->
-            if (error != null) return@addSnapshotListener
+            if (error != null) {
+                // O atendente não acessa o caixa (RN-008): para ele a recusa é esperada, não é erro
+                if (_currentUser.value?.role != UserRole.ATENDENTE) reportListenerError("o caixa", error)
+                return@addSnapshotListener
+            }
             if (snapshot != null) {
                 val list = snapshot.documents.map { doc ->
                     CashTransaction(
@@ -158,7 +188,10 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
 
     val allUsers: StateFlow<List<User>> = callbackFlow {
         val listener = db.collection("users").addSnapshotListener { snapshot, error ->
-            if (error != null) return@addSnapshotListener
+            if (error != null) {
+                reportListenerError("os usuários", error)
+                return@addSnapshotListener
+            }
             if (snapshot != null) {
                 trySend(snapshot.documents.map { it.toUser() }.sortedBy { it.name.lowercase() })
             }
@@ -172,6 +205,20 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
     /** Mensagens de erro para a UI (ex.: transição de status inválida, falha de escrita). */
     private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val errors: SharedFlow<String> = _errors.asSharedFlow()
+
+    private var lastListenerError: String? = null
+
+    /**
+     * Antes, uma falha ao ler o banco (regras recusando, modo de teste vencido, sem permissão) era
+     * ignorada e as listas ficavam vazias sem explicação. Agora o usuário é avisado, uma vez por motivo.
+     */
+    private fun reportListenerError(source: String, e: Exception) {
+        val message = "Não foi possível carregar $source: ${authErrorMessage(e)}"
+        if (message != lastListenerError) {
+            lastListenerError = message
+            _errors.tryEmit(message)
+        }
+    }
 
     // ---------------------------------------------------------------------------------------
     // Acesso (RF-014/RF-015, RNF-005): Firebase Authentication com e-mail e senha.
@@ -374,13 +421,21 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
      * placa já existe nele, ela é atualizada em vez de repetida.
      * A gravação não espera o servidor (funciona offline; o Firestore sincroniza depois).
      */
-    fun saveClientAndVehicle(name: String, phone: String, email: String, vehicle: Vehicle): Client {
+    fun saveClientAndVehicle(
+        name: String,
+        phone: String,
+        email: String,
+        vehicle: Vehicle
+    ): Client {
         val phoneDigits = phone.filter { it.isDigit() }
         // Sem telefone (dados antigos) não dá para saber se é a mesma pessoa: não funde com ninguém
         val existing = if (phoneDigits.isBlank()) null
         else savedClients.value.firstOrNull { it.phone.filter { c -> c.isDigit() } == phoneDigits }
-        val knownVehicle = existing?.vehicles?.firstOrNull { it.plate.equals(vehicle.plate, ignoreCase = true) }
-        val finalVehicle = vehicle.copy(id = knownVehicle?.id ?: vehicle.id)
+        // Mesmo veículo = mesma placa SEM hífen e sem maiúscula ("ABC1D23" e "abc-1d23" são o mesmo carro)
+        val knownVehicle = existing?.vehicles?.firstOrNull {
+            vehicle.plate.isNotBlank() && it.plate.plateKey() == vehicle.plate.plateKey()
+        }
+        val finalVehicle = vehicle.copy(id = knownVehicle?.id ?: vehicle.id, plate = vehicle.plate.formatPlate())
         val vehicles = existing?.vehicles.orEmpty().filter { it.id != finalVehicle.id } + finalVehicle
         val saved = SavedClient(
             id = existing?.id ?: UUID.randomUUID().toString(),
@@ -395,7 +450,7 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
                 "phone" to saved.phone,
                 "email" to saved.email,
                 "vehicles" to saved.vehicles.map {
-                    mapOf("id" to it.id, "model" to it.model, "plate" to it.plate, "year" to it.year, "mileage" to it.mileage)
+                    mapOf("id" to it.id, "model" to it.model, "plate" to it.plate.formatPlate(), "year" to it.year, "mileage" to it.mileage)
                 }
             )
         ).addOnFailureListener { _errors.tryEmit("Falha ao salvar o cliente: ${it.message}") }
@@ -416,6 +471,27 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Salva os dados da oficina. Só proprietário e gerente (o atendente não altera configuração). */
+    fun saveWorkshop(settings: WorkshopSettings, onResult: (String?) -> Unit) {
+        val role = _currentUser.value?.role
+        if (role == null || role == UserRole.ATENDENTE) {
+            onResult("Só o proprietário ou o gerente pode alterar os dados da oficina.")
+            return
+        }
+        if (!settings.isValid()) {
+            onResult("Confira os dados: o nome é obrigatório e o telefone precisa ter DDD.")
+            return
+        }
+        db.collection("settings").document("workshop").set(
+            mapOf(
+                "name" to settings.name.trim(),
+                "phone" to settings.phone.filter { it.isDigit() },
+                "address" to settings.address.trim()
+            )
+        ).addOnFailureListener { _errors.tryEmit("Falha ao salvar os dados da oficina: ${it.message}") }
+        onResult(null) // a gravação não espera o servidor: funciona offline e sincroniza depois
+    }
+
     fun startNewBudget() { _currentBudget.value = Budget() }
     fun loadBudgetForEditing(b: Budget) { _currentBudget.value = b }
     fun updateClient(c: Client) { _currentBudget.update { it.copy(client = c) } }
@@ -430,7 +506,9 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
     fun finalizeBudget() {
         val base = _currentBudget.value
         // RF-008: o orçamento novo já nasce com a primeira entrada do histórico
-        val budget = if (base.statusHistory.isEmpty()) base.copy(statusHistory = listOf(newStatusChange(base.status))) else base
+        val budget = (if (base.statusHistory.isEmpty()) base.copy(statusHistory = listOf(newStatusChange(base.status))) else base)
+            // A placa do orçamento é sempre gravada no formato padrão (ABC-1D23)
+            .let { b -> b.copy(client = b.client?.let { c -> c.copy(plate = c.plate.formatPlate()) }) }
         viewModelScope.launch {
             val budgetMap = mapOf(
                 "client" to budget.client?.let {
@@ -449,7 +527,7 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
                 "observations" to budget.observations,
                 "date" to budget.date,
                 "status" to budget.status.name,
-                "discount" to budget.discount,
+                "discount" to budget.appliedDiscount,
                 "estimatedDays" to budget.estimatedDays,
                 "statusHistory" to budget.statusHistory.map { it.toMap() },
                 "items" to budget.items.map { itm ->
@@ -465,8 +543,13 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             )
-            db.collection("budgets").document(budget.id).set(budgetMap).await()
-            _currentBudget.value = Budget()
+            try {
+                db.collection("budgets").document(budget.id).set(budgetMap).await()
+                _currentBudget.value = Budget()
+            } catch (e: Exception) {
+                // Sem isto, uma recusa do servidor derrubava o app
+                _errors.tryEmit("Falha ao salvar o orçamento: ${authErrorMessage(e)}")
+            }
         }
     }
 
@@ -477,7 +560,11 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
-            db.collection("budgets").document(id).delete().await()
+            try {
+                db.collection("budgets").document(id).delete().await()
+            } catch (e: Exception) {
+                _errors.tryEmit("Falha ao excluir o orçamento: ${authErrorMessage(e)}")
+            }
         }
     }
 

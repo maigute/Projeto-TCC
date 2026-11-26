@@ -27,7 +27,7 @@ fun ReviewScreen(
 ) {
     val budget by viewModel.currentBudget.collectAsState()
     var isPercentage by remember { mutableStateOf(false) }
-    var discountStr by remember { mutableStateOf(if(budget.discount > 0) budget.discount.toString() else "") }
+    var discountStr by remember { mutableStateOf(if (budget.appliedDiscount > 0) budget.appliedDiscount.toInputString() else "") }
     var isLoading by remember { mutableStateOf(false) }
     var observations by remember { mutableStateOf(budget.observations) }
     var estimatedDays by remember { mutableStateOf(budget.estimatedDays) }
@@ -73,7 +73,7 @@ fun ReviewScreen(
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text("Dados do Cliente", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = ProCarColors.TextPrimary)
                         Text("Nome: ${budget.client?.name}", color = ProCarColors.TextSecondary)
-                        Text("Veículo: ${budget.client?.vehicle} (${budget.client?.plate})", color = ProCarColors.TextSecondary)
+                        Text("Veículo: ${budget.client?.vehicle} (${budget.client?.plate?.formatPlate().orEmpty()})", color = ProCarColors.TextSecondary)
                     }
                 }
 
@@ -208,14 +208,27 @@ fun ReviewScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
+                        // RF-005: subtotal de peças e de mão de obra (só aparece o tipo que existe no orçamento)
+                        if (budget.partsSubTotal > 0) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Peças:", color = Color.White)
+                                Text(budget.partsSubTotal.toCurrency(), color = Color.White)
+                            }
+                        }
+                        if (budget.laborSubTotal > 0) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Mão de obra:", color = Color.White)
+                                Text(budget.laborSubTotal.toCurrency(), color = Color.White)
+                            }
+                        }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Sub-total:", color = Color.White)
                             Text(budget.subTotal.toCurrency(), color = Color.White)
                         }
-                        if (budget.discount > 0) {
+                        if (budget.appliedDiscount > 0) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Desconto:", color = Color.White)
-                                Text("- ${budget.discount.toCurrency()}", color = Color.White)
+                                Text("- ${budget.appliedDiscount.toCurrency()}", color = Color.White)
                             }
                         }
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color.White)

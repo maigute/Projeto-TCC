@@ -26,11 +26,41 @@ fun BudgetListScreen(
     val budgets by viewModel.budgets.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
+    var selectedBudgetForDetails by remember { mutableStateOf<Budget?>(null) }
 
     // Mais novos primeiro; a busca ignora acento e aceita cliente, placa, telefone, veículo ou serviço
     val filteredBudgets = budgets
         .sortedByDescending { it.dateMillis() }
         .filter { it.status.isOpen && it.matchesSearch(searchQuery) }
+
+    selectedBudgetForDetails?.let { target ->
+        BudgetDetailDialog(
+            budget = target,
+            userRole = currentUser?.role ?: UserRole.PROPRIETARIO,
+            onDismiss = { selectedBudgetForDetails = null },
+            onApprove = {
+                viewModel.updateBudgetStatus(target.id, BudgetStatus.APROVADO)
+                selectedBudgetForDetails = null
+            },
+            onReject = {
+                viewModel.updateBudgetStatus(target.id, BudgetStatus.REPROVADO)
+                selectedBudgetForDetails = null
+            },
+            onConclude = {
+                viewModel.updateBudgetStatus(target.id, BudgetStatus.CONCLUIDO)
+                selectedBudgetForDetails = null
+            },
+            onEdit = {
+                viewModel.loadBudgetForEditing(target)
+                selectedBudgetForDetails = null
+                onEditBudget()
+            },
+            onSharePdf = {
+                selectedBudgetForDetails = null
+                onSelectBudget(target.id)
+            }
+        )
+    }
 
     OfficeBackground {
         Scaffold(
@@ -85,7 +115,7 @@ fun BudgetListScreen(
                         items(filteredBudgets) { budget ->
                             BudgetCard(
                                 budget = budget,
-                                onClick = { onSelectBudget(budget.id) },
+                                onClick = { selectedBudgetForDetails = budget },
                                 onDelete = { viewModel.deleteBudget(budget.id) },
                                 onApprove = { viewModel.updateBudgetStatus(budget.id, BudgetStatus.APROVADO) },
                                 onReject = { viewModel.updateBudgetStatus(budget.id, BudgetStatus.REPROVADO) },

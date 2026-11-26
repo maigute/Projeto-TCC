@@ -1,15 +1,19 @@
 package com.example.provabaiocomomatheus
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -143,15 +149,72 @@ private fun PeriodRow(label: String, value: Double) {
 }
 
 @Composable
-fun CashTransactionCard(transaction: CashTransaction, canReverse: Boolean, onReverse: () -> Unit) {
+fun CashTransactionCard(
+    transaction: CashTransaction,
+    canReverse: Boolean,
+    onReverse: () -> Unit
+) {
     val color = if (transaction.type == TransactionType.ENTRADA) ProCarColors.Success else ProCarColors.Danger
     val prefix = if (transaction.type == TransactionType.ENTRADA) "+" else "-"
-    var showConfirm by remember { mutableStateOf(false) }
+    var showDetails by remember { mutableStateOf(false) }
 
-    // Estorno não tem volta: pede confirmação para ninguém estornar com um toque sem querer
-    if (showConfirm) {
+    if (showDetails) {
+        CashTransactionDetailDialog(
+            transaction = transaction,
+            canReverse = canReverse,
+            onDismiss = { showDetails = false },
+            onReverse = onReverse
+        )
+    }
+
+    val detail = listOfNotNull(
+        transaction.date.takeIf { it.isNotBlank() },
+        transaction.category?.label,
+        transaction.paymentMethod?.label
+    ).joinToString(" · ")
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showDetails = true },
+        colors = appCardColors()
+    ) {
+        ListItem(
+            headlineContent = { Text(transaction.description, fontWeight = FontWeight.Bold) },
+            supportingContent = { Text(detail) },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("$prefix ${transaction.value.toCurrency()}", color = color, fontWeight = FontWeight.Bold)
+                    IconButtonWithTooltip(
+                        onClick = { showDetails = true },
+                        tooltipText = "Ver Detalhes do Lançamento"
+                    ) {
+                        Icon(Icons.Default.Info, contentDescription = "Ver Detalhes", tint = ProCarColors.Info)
+                    }
+                }
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        )
+    }
+}
+
+/**
+ * Modal de Detalhes de Lançamento de Caixa.
+ */
+@Composable
+fun CashTransactionDetailDialog(
+    transaction: CashTransaction,
+    canReverse: Boolean,
+    onDismiss: () -> Unit,
+    onReverse: () -> Unit
+) {
+    var showConfirmReverse by remember { mutableStateOf(false) }
+    val color = if (transaction.type == TransactionType.ENTRADA) ProCarColors.Success else ProCarColors.Danger
+    val prefix = if (transaction.type == TransactionType.ENTRADA) "+" else "-"
+
+    if (showConfirmReverse) {
         AlertDialog(
-            onDismissRequest = { showConfirm = false },
+            onDismissRequest = { showConfirmReverse = false },
             title = { Text("Estornar lançamento?", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -159,23 +222,24 @@ fun CashTransactionCard(transaction: CashTransaction, canReverse: Boolean, onRev
                     Text("$prefix ${transaction.value.toCurrency()}", color = color, fontWeight = FontWeight.Bold)
                     Text(
                         "O estorno cria um lançamento contrário que anula este. O lançamento original " +
-                            "continua no histórico, e esta ação NÃO pode ser desfeita."
+                            "continua no histórico por auditoria, e esta ação NÃO pode ser desfeita."
                     )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        showConfirm = false
+                        showConfirmReverse = false
                         onReverse()
+                        onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ProCarColors.Danger, contentColor = Color.Black)
                 ) {
-                    Text("Estornar", fontWeight = FontWeight.Bold)
+                    Text("Estornar Lançamento", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirm = false }) {
+                TextButton(onClick = { showConfirmReverse = false }) {
                     Text("Cancelar", color = ProCarColors.TextSecondary)
                 }
             },
@@ -184,31 +248,129 @@ fun CashTransactionCard(transaction: CashTransaction, canReverse: Boolean, onRev
             textContentColor = ProCarColors.TextSecondary
         )
     }
-    val detail = listOfNotNull(
-        transaction.date.takeIf { it.isNotBlank() },
-        transaction.category?.label,
-        transaction.paymentMethod?.label
-    ).joinToString(" · ")
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = appCardColors()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        ListItem(
-            headlineContent = { Text(transaction.description, fontWeight = FontWeight.Bold) },
-            supportingContent = { Text(detail) },
-            trailingContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("$prefix ${transaction.value.toCurrency()}", color = color, fontWeight = FontWeight.Bold)
-                    if (canReverse) {
-                        TextButton(onClick = { showConfirm = true }) {
-                            Text("Estornar", color = ProCarColors.Brand)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.90f)
+                .wrapContentHeight(),
+            shape = RoundedCornerShape(20.dp),
+            color = ProCarColors.Surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Detalhes do Lançamento", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("ID: ${transaction.id}", fontSize = 12.sp, color = ProCarColors.TextSecondary)
+                    }
+                    IconButtonWithTooltip(onClick = onDismiss, tooltipText = "Fechar") {
+                        Icon(Icons.Default.Close, contentDescription = "Fechar", tint = ProCarColors.TextSecondary)
+                    }
+                }
+
+                HorizontalDivider(color = ProCarColors.OutlineSoft)
+
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ProCarColors.SurfaceHigh),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("INFORMAÇÕES DA TRANSAÇÃO", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ProCarColors.Brand)
+
+                        Text(transaction.description, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Tipo:", color = ProCarColors.TextSecondary, fontSize = 14.sp)
+                            Text(
+                                if (transaction.type == TransactionType.ENTRADA) "Entrada (Receita)" else "Saída (Despesa)",
+                                color = color,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Valor:", color = ProCarColors.TextSecondary, fontSize = 14.sp)
+                            Text("$prefix ${transaction.value.toCurrency()}", color = color, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        }
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Data:", color = ProCarColors.TextSecondary, fontSize = 14.sp)
+                            Text(transaction.date.ifBlank { "N/A" }, color = Color.White, fontSize = 14.sp)
+                        }
+
+                        if (transaction.paymentMethod != null) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Forma de Pagamento:", color = ProCarColors.TextSecondary, fontSize = 14.sp)
+                                Text(transaction.paymentMethod.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+
+                        if (transaction.category != null) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Categoria de Despesa:", color = ProCarColors.TextSecondary, fontSize = 14.sp)
+                                Text(transaction.category.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+
+                        if (transaction.id.startsWith("orcamento_")) {
+                            HorizontalDivider(color = ProCarColors.OutlineSoft, modifier = Modifier.padding(vertical = 4.dp))
+                            Text(
+                                "Origem: Venda de Orçamento Concluído",
+                                color = ProCarColors.Info,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        } else if (transaction.id.startsWith(BudgetViewModel.REVERSAL_PREFIX)) {
+                            HorizontalDivider(color = ProCarColors.OutlineSoft, modifier = Modifier.padding(vertical = 4.dp))
+                            Text(
+                                "Origem: Estorno de Auditoria",
+                                color = ProCarColors.Warning,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-        )
+
+                HorizontalDivider(color = ProCarColors.OutlineSoft)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (canReverse) {
+                        OutlinedButton(
+                            onClick = { showConfirmReverse = true },
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ProCarColors.Danger),
+                            border = BorderStroke(1.dp, ProCarColors.Danger)
+                        ) {
+                            Text("Estornar Lançamento", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ProCarColors.SurfaceHigh, contentColor = Color.White)
+                    ) {
+                        Text("Fechar", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 }
 

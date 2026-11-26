@@ -63,12 +63,33 @@ class DateVisualTransformation : VisualTransformation {
     }
 }
 
-fun filterPlateInput(input: String): String =
-    input.filter { it.isLetterOrDigit() }.uppercase().take(7)
+/**
+ * Digitação da placa: só passa o que cabe em cada posição. O formato é LLL N A NN
+ * (3 letras, 1 número, 1 letra ou número, 2 números), que cobre a placa antiga (ABC-1234)
+ * e a Mercosul (ABC-1D23). Qualquer outra tecla é ignorada; o hífen é só da máscara.
+ */
+fun filterPlateInput(input: String): String {
+    val out = StringBuilder()
+    for (ch in input.uppercase()) {
+        if (out.length >= 7) break
+        val fits = when (out.length) {
+            0, 1, 2 -> ch in 'A'..'Z'
+            3 -> ch in '0'..'9'
+            4 -> ch in 'A'..'Z' || ch in '0'..'9'
+            else -> ch in '0'..'9'
+        }
+        if (fits) out.append(ch)
+    }
+    return out.toString()
+}
 
+/**
+ * Formato canônico da placa, usado para GRAVAR e para MOSTRAR: "abc1d23" -> "ABC-1D23".
+ * Se não tiver 7 caracteres (dado antigo ou incompleto), devolve só em maiúsculas.
+ */
 fun String.formatPlate(): String {
     val clean = filter { it.isLetterOrDigit() }.uppercase()
-    return if (clean.length == 7) "${clean.take(3)}-${clean.substring(3)}" else this
+    return if (clean.length == 7) "${clean.take(3)}-${clean.substring(3)}" else trim().uppercase()
 }
 
 fun String.isValidPlate(): Boolean {

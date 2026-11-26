@@ -38,6 +38,8 @@ fun FinalResultScreen(
     // Observa a lista de orçamentos de forma reativa para garantir que os dados apareçam após o salvamento
     val budgets by viewModel.budgets.collectAsState()
     val budget = remember(budgets) { budgets.find { it.id == budgetId } }
+    // Dados da oficina (configuráveis) que saem no cabeçalho do PDF
+    val workshop by viewModel.workshop.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -50,8 +52,8 @@ fun FinalResultScreen(
         scope.launch {
             try {
                 // O PDF é gerado fora da thread principal para a tela não travar
-                val file = withContext(Dispatchers.IO) { generateBudgetPdf(context, b) }
-                shareBudgetPdf(context, b, file, channel)
+                val file = withContext(Dispatchers.IO) { generateBudgetPdf(context, b, workshop) }
+                shareBudgetPdf(context, b, file, channel, workshop.name)
                 viewModel.markAsSent(b.id)
             } catch (e: Exception) {
                 Toast.makeText(context, "Não foi possível gerar o PDF: ${e.message}", Toast.LENGTH_LONG).show()
@@ -169,7 +171,7 @@ fun FinalResultScreen(
                         budget?.let { b ->
                             scope.launch {
                                 try {
-                                    val file = withContext(Dispatchers.IO) { generateBudgetPdf(context, b) }
+                                    val file = withContext(Dispatchers.IO) { generateBudgetPdf(context, b, workshop) }
                                     openBudgetPdf(context, file)
                                 } catch (e: Exception) {
                                     Toast.makeText(context, "Não foi possível abrir o PDF: ${e.message}", Toast.LENGTH_LONG).show()
@@ -225,12 +227,12 @@ private fun pdfUri(context: Context, file: File) =
  * No WhatsApp o app abre direto nele (o usuário só escolhe o contato); se não estiver instalado,
  * cai no seletor padrão para o usuário escolher outro aplicativo.
  */
-fun shareBudgetPdf(context: Context, budget: Budget, file: File, channel: SendChannel) {
+fun shareBudgetPdf(context: Context, budget: Budget, file: File, channel: SendChannel, workshopName: String) {
     val uri = pdfUri(context, file)
     val client = budget.client
     val message = buildString {
         append("Olá, ${client?.name ?: "tudo bem"}! ")
-        append("Segue o orçamento do seu ${client?.vehicle.orEmpty()} (${client?.plate.orEmpty()}) ")
+        append("Segue o orçamento do seu ${client?.vehicle.orEmpty()} (${client?.plate?.formatPlate().orEmpty()}) ")
         append("no valor de ${budget.totalValue.toCurrency()}. ")
         append("Válido até ${budgetValidUntil(budget.date)}.")
     }
@@ -239,7 +241,7 @@ fun shareBudgetPdf(context: Context, budget: Budget, file: File, channel: SendCh
         type = "application/pdf"
         putExtra(Intent.EXTRA_STREAM, uri)
         putExtra(Intent.EXTRA_TEXT, message)
-        putExtra(Intent.EXTRA_SUBJECT, "Orçamento ${WorkshopInfo.NAME}")
+        putExtra(Intent.EXTRA_SUBJECT, "Orçamento $workshopName")
         clipData = ClipData.newRawUri("Orçamento", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (channel == SendChannel.EMAIL && !client?.email.isNullOrBlank()) {

@@ -68,8 +68,25 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
+                        composable(Screen.Settings.route) {
+                            SettingsScreen(
+                                viewModel = budgetViewModel,
+                                onBack = { navController.popBackStack() },
+                                onWorkshop = { navController.navigate(Screen.WorkshopSettings.route) },
+                                onEmployees = { navController.navigate(Screen.EmployeeManagement.route) }
+                            )
+                        }
+
                         composable(Screen.EmployeeManagement.route) {
                             EmployeeManagementScreen(
+                                viewModel = budgetViewModel,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+
+                        composable(Screen.WorkshopSettings.route) {
+                            WorkshopSettingsScreen(
                                 viewModel = budgetViewModel,
                                 onBack = { navController.popBackStack() }
                             )
@@ -85,7 +102,7 @@ class MainActivity : ComponentActivity() {
                                 onNavigateToList = { navController.navigate(Screen.BudgetList.route) },
                                 onNavigateToApproved = { navController.navigate(Screen.ApprovedBudgets.route) },
                                 onNavigateToCashFlow = { navController.navigate(Screen.CashFlow.route) },
-                                onNavigateToEmployees = { navController.navigate(Screen.EmployeeManagement.route) },
+                                onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
                                 onLogout = {
                                     budgetViewModel.logout()
                                     navController.navigate(Screen.Login.route) {

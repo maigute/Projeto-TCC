@@ -63,6 +63,7 @@ fun ApprovedBudgetsScreen(
     // Orçamento concluído também precisa ser consultável: ele gerou entrada no caixa
     var statusFilter by remember { mutableStateOf(BudgetStatus.APROVADO) }
     var budgetToConclude by remember { mutableStateOf<Budget?>(null) }
+    var selectedBudgetForDetails by remember { mutableStateOf<Budget?>(null) }
 
     // Mais novos primeiro; a busca ignora acento e aceita cliente, placa, telefone, veículo ou serviço
     val filteredBudgets = budgets
@@ -76,6 +77,35 @@ fun ApprovedBudgetsScreen(
             onConfirm = { method ->
                 viewModel.updateBudgetStatus(target.id, BudgetStatus.CONCLUIDO, method)
                 budgetToConclude = null
+            }
+        )
+    }
+
+    selectedBudgetForDetails?.let { target ->
+        BudgetDetailDialog(
+            budget = target,
+            userRole = currentUser?.role ?: UserRole.PROPRIETARIO,
+            onDismiss = { selectedBudgetForDetails = null },
+            onApprove = {
+                viewModel.updateBudgetStatus(target.id, BudgetStatus.APROVADO)
+                selectedBudgetForDetails = null
+            },
+            onReject = {
+                viewModel.updateBudgetStatus(target.id, BudgetStatus.REPROVADO)
+                selectedBudgetForDetails = null
+            },
+            onConclude = {
+                selectedBudgetForDetails = null
+                budgetToConclude = target
+            },
+            onEdit = {
+                viewModel.loadBudgetForEditing(target)
+                selectedBudgetForDetails = null
+                onEditBudget()
+            },
+            onSharePdf = {
+                selectedBudgetForDetails = null
+                onSelectBudget(target.id)
             }
         )
     }
@@ -164,7 +194,7 @@ fun ApprovedBudgetsScreen(
                         items(filteredBudgets, key = { it.id }) { budget ->
                             BudgetCard(
                                 budget = budget,
-                                onClick = { onSelectBudget(budget.id) },
+                                onClick = { selectedBudgetForDetails = budget },
                                 onDelete = { viewModel.deleteBudget(budget.id) },
                                 onApprove = { },
                                 onConclude = { budgetToConclude = budget },

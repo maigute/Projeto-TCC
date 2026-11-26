@@ -13,3 +13,24 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# --- Acrescentado: arquivos pessoais ou gerados que não fazem parte do app ---
+
+# Configuração do Android Studio de cada pessoa (evita conflito entre os integrantes do grupo)
+/.idea/
+
+# Anotações e análises geradas por ferramentas de apoio
+/.artifacts/
+
+# Saídas de compilação e pacotes gerados
+build/
+*.apk
+*.aab
+/app/release
+
+# Logs e arquivos locais do Firebase CLI
+firebase-debug.log
+.firebase/
+
+# Logs soltos
+*.log
