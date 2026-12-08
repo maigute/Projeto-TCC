@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <!-- Só a subpasta pdfs/ é compartilhável (os orçamentos em PDF), não o resto dos arquivos do app -->
-    <external-files-path name="my_pdfs" path="pdfs/" />
+    <files-path name="my_pdfs" path="pdfs/" />
+    <!-- Fotos do veículo: a câmera grava aqui (pasta privada do app, uma por orçamento) -->
+    <files-path name="vehicle_photos" path="vehicle_photos/" />
 </paths>

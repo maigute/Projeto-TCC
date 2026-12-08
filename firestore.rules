@@ -1,7 +1,10 @@
 rules_version = '2';
 
+// Copyright (c) 2026 ProCar. Todos os direitos reservados.
+//
 // Regras de segurança do ProCar (RNF-005, RN-003, RN-007, RN-008).
-// Valem no servidor: protegem os dados mesmo contra um aplicativo modificado.
+// Valem no servidor: protegem os dados mesmo contra um aplicativo modificado ou chamadas diretas à API.
+// Publicar em: Console do Firebase > Firestore Database > Regras (ou `firebase deploy --only firestore:rules`).
 //
 // Perfis (campo "role" em users/{uid}): PROPRIETARIO > GERENTE > ATENDENTE
 service cloud.firestore {
@@ -10,6 +13,9 @@ service cloud.firestore {
     // ---------- funções auxiliares ----------
     function profilePath() {
       return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function ownerMarker() {
+      return /databases/$(database)/documents/meta/owner;
     }
     function hasProfile() {
       return request.auth != null && exists(profilePath());
@@ -26,6 +32,15 @@ service cloud.firestore {
     }
     function isManager() {
       return active() && (role() == 'PROPRIETARIO' || role() == 'GERENTE');
+    }
+
+    // Formato válido de um perfil (sem campos extras que o app não conhece)
+    function validUser(d) {
+      return d.keys().hasOnly(['name', 'email', 'role', 'active'])
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+          && d.email is string && d.email.size() <= 200
+          && d.role in ['PROPRIETARIO', 'GERENTE', 'ATENDENTE']
+          && d.active is bool;
     }
 
     // Orçamento "em aberto" ainda pode ser editado (RN-003)
@@ -45,34 +60,61 @@ service cloud.firestore {
       allow list: if isOwner();
 
       // O proprietário cadastra usuários. A única exceção é o primeiro acesso: a pessoa cria o
-      // próprio perfil de PROPRIETARIO, uma única vez (enquanto meta/owner não existir).
-      allow create: if isOwner()
+      // próprio perfil de PROPRIETARIO uma única vez, NA MESMA transação que grava meta/owner.
+      // Sem o existsAfter, um invasor gravaria só o perfil, meta/owner nunca existiria e
+      // qualquer conta nova poderia se tornar proprietária.
+      allow create: if validUser(request.resource.data) && (
+        isOwner()
         || (request.auth != null
             && request.auth.uid == uid
             && request.resource.data.role == 'PROPRIETARIO'
             && request.resource.data.active == true
-            && !exists(/databases/$(database)/documents/meta/owner));
+            && !exists(ownerMarker())
+            && existsAfter(ownerMarker())
+            && getAfter(ownerMarker()).data.uid == uid));
 
+      // O proprietário não pode se inativar nem se rebaixar: a oficina ficaria sem administrador
       allow update: if isOwner()
-        && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'active']);
+        && validUser(request.resource.data)
+        && (uid != request.auth.uid
+            || (request.resource.data.role == 'PROPRIETARIO' && request.resource.data.active == true));
 
       allow delete: if false; // usuários são inativados, não apagados
     }
 
-    // Marca que o proprietário já foi cadastrado (fecha o "primeiro acesso")
+    // Marca que o proprietário já foi cadastrado (fecha o "primeiro acesso").
+    // A leitura sem login só revela SE já existe proprietário: a tela de login precisa disso.
     match /meta/{doc} {
       allow get: if doc == 'owner';
       allow create: if doc == 'owner'
         && request.auth != null
+        && request.resource.data.keys().hasOnly(['uid'])
         && request.resource.data.uid == request.auth.uid
-        && !exists(/databases/$(database)/documents/meta/owner);
+        && !exists(ownerMarker())
+        && getAfter(profilePath()).data.role == 'PROPRIETARIO';
       allow list, update, delete: if false;
     }
 
-    // ---------- dados da oficina (cabeçalho do PDF) ----------
-    match /settings/{doc} {
+    // ---------- identidade da oficina (cabeçalho do PDF) ----------
+    // Logo: só o proprietário troca (Permission.EDIT_BRANDING). Imagem de no máximo ~490 KB.
+    match /settings/logo {
       allow read: if active();
-      allow write: if isManager(); // só proprietário e gerente configuram
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['image'])
+        && request.resource.data.image is bytes
+        && request.resource.data.image.size() <= 500000;
+      allow delete: if isOwner();
+    }
+
+    // Nome, telefone e endereço: proprietário e gerente
+    match /settings/workshop {
+      allow read: if active();
+      allow create, update: if isManager()
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'address'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 120
+        && request.resource.data.phone is string && request.resource.data.phone.size() <= 15
+        && request.resource.data.address is string && request.resource.data.address.size() <= 250;
+      allow delete: if false;
     }
 
     // ---------- clientes e veículos (RF-001 / RF-002) ----------

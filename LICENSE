@@ -1,0 +1,27 @@
+ProCar - Sistema de orçamentos e gestão para oficinas mecânicas
+Copyright (c) 2026 ProCar. Todos os direitos reservados.
+
+LICENÇA PROPRIETÁRIA
+
+Este software, incluindo o código-fonte, o código compilado, a documentação, a marca "ProCar",
+o ícone, as telas e demais elementos visuais (o "Software"), é propriedade exclusiva da ProCar
+e é protegido pela Lei de Direitos Autorais (Lei nº 9.610/1998), pela Lei do Software
+(Lei nº 9.609/1998) e pelos tratados internacionais aplicáveis.
+
+É PROIBIDO, sem autorização prévia e por escrito da ProCar:
+  1. copiar, reproduzir, distribuir, sublicenciar, vender, alugar ou ceder o Software,
+     no todo ou em parte;
+  2. modificar, traduzir, adaptar ou criar obras derivadas do Software;
+  3. descompilar, desmontar ou aplicar engenharia reversa ao Software, salvo nos casos
+     expressamente permitidos por lei;
+  4. remover ou alterar avisos de direitos autorais, marcas ou identificações de autoria.
+
+O uso do Software por oficinas clientes é regido exclusivamente pelo contrato de licença de uso
+firmado com a ProCar. A aquisição de uma licença de uso não transfere a propriedade do Software.
+
+O SOFTWARE É FORNECIDO NOS TERMOS DO CONTRATO DE LICENÇA. NA AUSÊNCIA DE CONTRATO, NENHUM DIREITO
+DE USO É CONCEDIDO.
+
+Componentes de terceiros (Android Jetpack, Kotlin, Firebase e outros) permanecem sob as suas
+próprias licenças. A imagem da tela de abertura é de Max Tcvetkov (Unsplash), usada sob a
+Licença Unsplash (https://unsplash.com/license).
