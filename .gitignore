@@ -14,12 +14,10 @@
 .cxx
 local.properties
 
-# --- Acrescentado: arquivos pessoais ou gerados que não fazem parte do app ---
-
-# Configuração do Android Studio de cada pessoa (evita conflito entre os integrantes do grupo)
+# Configuração local do Android Studio
 /.idea/
 
-# Anotações e análises geradas por ferramentas de apoio
+# Anotações locais geradas por ferramentas
 /.artifacts/
 
 # Saídas de compilação e pacotes gerados

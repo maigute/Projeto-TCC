@@ -4,12 +4,12 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Fundo escuro do ProCar -->
+    <!-- Grafite da oficina -->
     <path
-        android:fillColor="#FF161616"
+        android:fillColor="#FF1B1F24"
         android:pathData="M0,0h108v108h-108z" />
-    <!-- Faixa diagonal vermelha, como a do logo -->
+    <!-- Faixa diagonal em tom de aço (lembra uma chapa metálica) -->
     <path
-        android:fillColor="#FF3A0F0F"
-        android:pathData="M0,108L0,70L108,38L108,108z" />
+        android:fillColor="#FF262B32"
+        android:pathData="M0,108L0,72L108,36L108,108z" />
 </vector>

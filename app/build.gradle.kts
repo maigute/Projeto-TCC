@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ProCar. Todos os direitos reservados. Uso sujeito à licença em LICENSE.
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,12 +8,17 @@ plugins {
 }
 
 android {
-    namespace = "com.example.provabaiocomomatheus"
+    namespace = "br.com.procar.app"
     compileSdk = 35
 
     defaultConfig {
+        // Antes de publicar: o identificador ainda é o antigo porque é o único registrado no
+        // Firebase (google-services.json). A Play Store recusa "com.example.*". Para trocar:
+        //   1) Console do Firebase > Configurações do projeto > Adicionar app Android "br.com.procar.app";
+        //   2) baixar o novo google-services.json para app/;
+        //   3) mudar a linha abaixo para applicationId = "br.com.procar.app".
         applicationId = "com.example.provabaiocomomatheus"
-        minSdk = 26 // ERS, RNF-003: Android 8.0 ou superior
+        minSdk = 26 // RNF-003: Android 8.0 ou superior
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
@@ -21,7 +28,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: remove código e recursos não usados e ofusca o código de release
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -32,12 +41,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
-    kotlinOptions {
-        jvmTarget = "21"
-    }
     buildFeatures {
         compose = true
-        buildConfig = true // permite saber se o build é de debug (atalhos de teste)
+        buildConfig = true // expõe BuildConfig.DEBUG e VERSION_NAME
     }
 }
 
@@ -72,4 +78,10 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+    }
 }

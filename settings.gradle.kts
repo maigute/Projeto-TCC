@@ -1,3 +1,5 @@
+// Copyright (c) 2026 ProCar. Todos os direitos reservados. Uso sujeito à licença em LICENSE.
+
 pluginManagement {
     repositories {
         google {
@@ -22,5 +24,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AppOficina"
+rootProject.name = "ProCar"
 include(":app")
